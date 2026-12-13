@@ -1,0 +1,483 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>DM Soundscape</title>
+  <style>
+    :root { color-scheme: dark; }
+    body { font-family: system-ui, sans-serif; background: #111; color: #eee; margin: 0; padding: 16px 24px; }
+    h1 { font-size: 18px; margin: 0 0 12px; letter-spacing: 1px; }
+    .row { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+    .panel { background: #1b1b1f; border: 1px solid #2c2c33; border-radius: 8px; padding: 12px; }
+    #flashback { font-size: 28px; font-weight: 700; padding: 28px 56px; border-radius: 12px;
+      border: 2px solid #c9a227; background: #322a08; color: #ffd45e; cursor: pointer;
+      display: block; margin-bottom: 12px;
+    }
+    #flashback:disabled { opacity: 0.5; cursor: progress; }
+    #flashback:active { transform: scale(0.98); }
+    #flashback.failed { border-color: #ff4d4d; background: #3a1010; color: #ff8080; }
+    #cueError { display: none; max-width: 420px; margin: -4px 0 12px; padding: 8px 12px; border-radius: 6px;
+      border: 1px solid #ff4d4d; background: #3a1010; color: #ff8080; font-size: 13px; word-break: break-word; }
+    #cueError.show { display: block; }
+    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #444; margin-right: 6px; flex: none; }
+    .dot.on { background: #3ddc84; box-shadow: 0 0 8px #3ddc84; }
+    .dot.warn { background: #e0b452; }
+    .dot.err { background: #ff4d4d; }
+    #listenStatus { display: flex; align-items: center; gap: 2px; font-size: 13px; }
+    #listenStatus.err { color: #ff8080; }
+    #listenStatus.warn { color: #e0b452; }
+    .retry { margin-left: 8px; font-size: 12px; padding: 2px 8px; border-radius: 4px;
+      border: 1px solid #3a3a44; background: #232329; color: #ccc; cursor: pointer; }
+    #buffer { white-space: pre-wrap; min-height: 120px; width: 420px; font-size: 14px; line-height: 1.4; color: #bbb; }
+    #buffer .interim { color: #777; font-style: italic; }
+    #buffer.muted { opacity: 0.5; }
+    #muteBtn, #clearBtn, #pauseBtn { margin-left: 8px; font-size: 12px; padding: 2px 8px; border-radius: 4px;
+      border: 1px solid #3a3a44; background: #232329; color: #ccc; cursor: pointer; }
+    #muteBtn.active, #pauseBtn.active { border-color: #c9a227; background: #322a08; color: #ffd45e; }
+    #scene { width: 360px; min-height: 200px; font-size: 14px; color: #ccc; }
+    #cuelog { max-height: 240px; overflow: auto; font-size: 13px; color: #aaa; width: 360px; }
+    label { font-size: 13px; color: #999; display: block; margin-top: 8px; }
+    input[type=range] { width: 200px; }
+    .mood { font-size: 20px; font-weight: 600; color: #7fd1ff; }
+    .hint { font-size: 12px; color: #666; }
+    #moodBtns { display: flex; flex-wrap: wrap; gap: 6px; max-width: 260px; margin-top: 6px; }
+    #moodBtns button {
+      font-size: 12px; padding: 4px 10px; border-radius: 999px; cursor: pointer;
+      border: 1px solid #3a3a44; background: #232329; color: #ccc;
+    }
+    #moodBtns button.active { border-color: #c9a227; background: #322a08; color: #ffd45e; }
+    #moodBtns button:disabled { opacity: 0.35; cursor: not-allowed; }
+    #nowPlaying { font-size: 12px; color: #888; word-break: break-all; }
+  </style>
+</head>
+<body>
+  <h1>DM SOUNDSCAPE</h1>
+  <div class="row">
+    <div>
+      <button id="flashback">FLASHBACK <span class="hint">(SPACE)</span></button>
+      <div id="cueError" role="alert"></div>
+      <div class="panel">
+        <div id="listenStatus"><span id="listenDot" class="dot"></span><span id="listenState">listening off</span></div>
+        <label>Window: <span id="windowVal">12</span>s</label>
+        <input id="window" type="range" min="5" max="15" step="1" value="12" />
+        <label>Volume</label>
+        <input id="volume" type="range" min="0" max="1" step="0.05" value="0.8" />
+        <label>Mood: <span id="mood" class="mood">—</span></label>
+        <div id="moodBtns"></div>
+        <label>Now playing: <span id="nowPlaying">—</span></label>
+        <button id="pauseBtn" type="button">Pause music</button>
+        <label>Latency: <span id="latency">—</span></label>
+      </div>
+    </div>
+    <div>
+      <label>Rolling buffer (what a tap sends)<button id="muteBtn" type="button">Mute buffer</button><button id="clearBtn" type="button">Clear buffer</button></label>
+      <div id="buffer" class="panel"></div>
+    </div>
+    <div>
+      <label>Scene</label>
+      <div id="scene" class="panel"></div>
+      <label>Cue log</label>
+      <div id="cuelog" class="panel"></div>
+    </div>
+  </div>
+
+<script>
+const BUFFER_MS = 15000;
+let buffer = [];          // [{t: ms, text}]
+let interim = "";
+let recognition = null;
+let listening = false;
+let muted = false;           // while true, recognized speech is not added to the buffer
+let stoppedByUs = false;     // true after a fatal error so onend doesn't auto-restart
+let restartAttempts = 0;
+let retryTimer = null;
+
+const $ = id => document.getElementById(id);
+
+function startListening() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) {
+    $("listenState").textContent = "Web Speech API unavailable (use Chrome)";
+    return;
+  }
+  recognition = new SR();
+  recognition.continuous = true;
+  recognition.interimResults = true;
+  recognition.lang = "en-US";
+
+  recognition.onstart = () => setListening(true);
+  recognition.onresult = e => {
+    interim = "";
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const text = e.results[i][0].transcript.trim();
+      if (!text || muted) continue;
+      if (e.results[i].isFinal) {
+        buffer.push({ t: Date.now(), text });
+      } else {
+        interim += text + " ";
+      }
+    }
+    pruneBuffer();
+    renderBuffer();
+  };
+  recognition.onerror = e => {
+    // onend fires after every error; restart happens there for recoverable errors.
+    if (["not-allowed", "service-not-allowed", "audio-capture"].includes(e.error)) {
+      listening = false;
+      setListening(false);
+      $("listenState").textContent = "error: " + e.error;
+    }
+  };
+  recognition.onend = () => {
+    setListening(false);
+    if (listening) {
+      try { recognition.start(); } catch (_) { setTimeout(() => recognition.start(), 500); }
+    }
+  };
+
+  listening = true;
+  try { recognition.start(); } catch (err) { console.error(err); }
+}
+
+function pruneBuffer() {
+  const cutoff = Date.now() - BUFFER_MS;
+  while (buffer.length && buffer[0].t < cutoff) buffer.shift();
+}
+
+function toggleMute() {
+  muted = !muted;
+  if (muted) interim = "";
+  $("muteBtn").textContent = muted ? "Unmute buffer" : "Mute buffer";
+  $("muteBtn").classList.toggle("active", muted);
+  $("buffer").classList.toggle("muted", muted);
+  renderBuffer();
+}
+
+$("muteBtn").addEventListener("click", toggleMute);
+
+// Works at any time, muted or listening. Late final results after this point are new speech.
+function clearBuffer() {
+  buffer = [];
+  interim = "";
+  renderBuffer();
+}
+
+$("clearBtn").addEventListener("click", clearBuffer);
+
+function setListening(on) {
+  $("listenDot").classList.toggle("on", on);
+  $("listenState").textContent = on ? "listening" : "listening off";
+}
+
+function windowText() {
+  pruneBuffer();
+  return buffer.map(x => x.text).join(" ");
+}
+
+function renderBuffer() {
+  const el = $("buffer");
+  el.textContent = windowText();
+  if (interim) {
+    const s = document.createElement("span");
+    s.className = "interim";
+    s.textContent = (el.textContent ? " " : "") + interim;
+    el.append(s);
+  }
+}
+
+setInterval(() => { pruneBuffer(); renderBuffer(); }, 500);
+
+/* ---------- audio: two-player crossfade ---------- */
+const FADE_MS = 1500;
+const XFADE_STEP_MS = 50;
+let players = [new Audio(), new Audio()];
+players.forEach(a => { a.loop = true; a.preload = "auto"; });
+let activeIdx = -1;
+let masterVolume = Number($("volume").value);
+let currentMood = null;
+let paused = false;
+
+function applyVolume() {
+  if (activeIdx >= 0) players[activeIdx].volume = masterVolume;
+}
+
+// Ramps a playing player's volume to silence over FADE_MS, then pauses it.
+function fadeOutAndPause(p) {
+  if (p._pauseTimer) clearInterval(p._pauseTimer);
+  const from = p.volume;
+  const start = performance.now();
+  p._pauseTimer = setInterval(() => {
+    const k = Math.min(1, (performance.now() - start) / FADE_MS);
+    p.volume = from * (1 - k);
+    if (k >= 1) {
+      clearInterval(p._pauseTimer);
+      p._pauseTimer = null;
+      p.pause();
+    }
+  }, XFADE_STEP_MS);
+}
+
+function pauseMusic() {
+  paused = true;  // also stops any crossfade in progress (see playTrack's tick)
+  players.forEach(a => {
+    if (a._fadeTimer) { clearInterval(a._fadeTimer); a._fadeTimer = null; }
+    if (!a.paused) fadeOutAndPause(a);
+  });
+  renderPauseButton();
+}
+
+function resumeMusic() {
+  paused = false;
+  players.forEach(a => {
+    if (a._pauseTimer) { clearInterval(a._pauseTimer); a._pauseTimer = null; }  // cancel a fade-out
+  });
+  if (activeIdx >= 0) {
+    const a = players[activeIdx];
+    a.volume = masterVolume;
+    a.play().catch(err => console.warn("resume blocked:", err));
+  }
+  renderPauseButton();
+}
+
+function renderPauseButton() {
+  $("pauseBtn").textContent = paused ? "Resume music" : "Pause music";
+  $("pauseBtn").classList.toggle("active", paused);
+}
+
+$("pauseBtn").addEventListener("click", () => paused ? resumeMusic() : pauseMusic());
+
+async function playTrack(url, mood) {
+  const a = players[(activeIdx + 1) % 2];  // the idle player becomes the incoming one
+  const b = players[activeIdx];
+  if (a._fadeTimer) { clearInterval(a._fadeTimer); a._fadeTimer = null; }
+  if (b && b._fadeTimer) { clearInterval(b._fadeTimer); b._fadeTimer = null; }
+
+  a.src = url;
+  a.volume = 0;
+  if (paused) {
+    // Cue the track silently; resumeMusic() starts it.
+    activeIdx = players.indexOf(a);
+    currentMood = mood;
+    $("nowPlaying").textContent = url.split("/").pop();
+    highlightMood(mood);
+    return;
+  }
+  let started = false;
+  const done = new Promise(resolve => {
+    a.addEventListener("playing", () => { started = true; resolve(true); }, { once: true });
+    a.addEventListener("error", () => resolve(false), { once: true });
+    setTimeout(() => resolve(started), FADE_MS + 1000);
+  });
+  try { await a.play(); } catch (err) { console.warn("playback blocked:", err); }
+  activeIdx = players.indexOf(a);
+  currentMood = mood;
+  $("nowPlaying").textContent = url.split("/").pop();
+  highlightMood(mood);
+
+  const start = performance.now();
+  const from = b && !b.paused ? b.volume : 0;
+  const tick = () => {
+    if (paused) { clearInterval(a._fadeTimer); a._fadeTimer = null; return; }  // pause mid-fade
+    const k = Math.min(1, (performance.now() - start) / FADE_MS);
+    a.volume = masterVolume * k;
+    if (b && b !== a && !b.paused) {
+      b.volume = Math.max(0, from * (1 - k));
+      if (k >= 1) { b.pause(); b.volume = 0; }
+    }
+    if (k >= 1) { clearInterval(a._fadeTimer); a._fadeTimer = null; }
+  };
+  a._fadeTimer = setInterval(tick, XFADE_STEP_MS);
+  tick();
+  await done;
+}
+
+async function setMood(mood) {
+  if (!mood) return false;
+  $("mood").textContent = mood;
+  highlightMood(mood);
+  if (mood === currentMood) return true;  // unchanged: keep playing, don't restart
+  try {
+    const res = await fetch("/track/" + encodeURIComponent(mood));
+    const data = await res.json();
+    if (!data.track_url) {
+      currentMood = mood;
+      $("nowPlaying").textContent = "no audio in /audio/" + mood + "/";
+      return true;  // mood applied (indicator), just no audio available
+    }
+    await playTrack(data.track_url, mood);
+    return true;
+  } catch (err) {
+    console.warn("mood change failed:", err);
+    return false;
+  }
+}
+
+function highlightMood(mood) {
+  document.querySelectorAll("#moodBtns button").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.mood === mood);
+  });
+}
+
+async function initMoods() {
+  try {
+    const data = await (await fetch("/moods")).json();
+    const box = $("moodBtns");
+    box.innerHTML = "";
+    data.moods.forEach(m => {
+      const btn = document.createElement("button");
+      btn.dataset.mood = m;
+      btn.textContent = m;
+      if (!data.tracks[m]) btn.disabled = true;
+      btn.title = data.tracks[m] ? m + ": click to override" : "add files to audio/" + m + "/";
+      btn.addEventListener("click", () => setMood(m));
+      box.append(btn);
+    });
+  } catch (err) {
+    console.warn("could not load moods", err);
+  }
+}
+
+$("volume").addEventListener("input", e => {
+  masterVolume = Number(e.target.value);
+  applyVolume();
+});
+
+
+const FLASHBACK_DEBOUNCE_MS = 2000;
+let lastFlashbackAt = 0;
+let flashbackInFlight = false;
+
+// Shared by the button and the SPACE hotkey: ignores repeats while a cue is in
+// flight and taps that land within FLASHBACK_DEBOUNCE_MS of the previous tap.
+async function flashback() {
+  const now = performance.now();
+  if (flashbackInFlight || now - lastFlashbackAt < FLASHBACK_DEBOUNCE_MS) return false;
+  lastFlashbackAt = now;
+  flashbackInFlight = true;
+  $("flashback").disabled = true;
+  try {
+    return await runFlashback(now);
+  } finally {
+    flashbackInFlight = false;
+    $("flashback").disabled = false;
+  }
+}
+
+async function runFlashback(tapAt) {
+  const text = windowText();
+  if (!text) return;
+  const seconds = Number($("window").value);
+  const cutoff = Date.now() - seconds * 1000;
+  const recent = buffer.filter(x => x.t >= cutoff);
+  const sendText = recent.length ? recent.map(x => x.text).join(" ") : text;
+
+  const moodBefore = currentMood;
+  let data = null;
+  try {
+    const res = await fetch("/cue", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ window_text: sendText, window_seconds: seconds }),
+    });
+    if (!res.ok) throw new Error(`server returned HTTP ${res.status}`);
+    data = await res.json();
+  } catch (err) {
+    console.error(err);
+    showCueError(`request failed: ${err.message}`);
+    $("latency").textContent = `error after ${Math.round(performance.now() - tapAt)} ms`;
+    return;
+  }
+  if (data.error) showCueError(`LLM request failed, playing previous mood. ${data.error}`);
+  else clearCueError();
+  const decisionLatency = Math.round(performance.now() - tapAt);  // tap -> LLM response
+  const moodChanged = !!data.mood && data.mood !== moodBefore;
+  let audioLatency = null;
+  let audioStarted = false;
+  if (moodChanged) {
+    const before = $("nowPlaying").textContent;
+    await setMood(data.mood);  // plays + crossfades; early-returns (no restart) if same mood
+    audioStarted = !paused && $("nowPlaying").textContent !== before;
+    if (audioStarted) audioLatency = Math.round(performance.now() - tapAt);  // tap -> audio start
+  } else if (data.mood) {
+    highlightMood(data.mood);  // keep the mood indicator in sync without restarting audio
+  }
+
+  finishCue();
+
+  function finishCue() {
+    $("latency").textContent = audioLatency != null
+      ? `decision ${decisionLatency} ms · audio ${audioLatency} ms`
+      : moodChanged && paused
+        ? `decision ${decisionLatency} ms · music paused`
+        : moodChanged && !audioStarted
+          ? `decision ${decisionLatency} ms · audio unavailable`
+          : `decision ${decisionLatency} ms`;
+    $("scene").textContent = data.scene || "";
+    const item = document.createElement("div");
+    item.textContent =
+      `[${new Date().toLocaleTimeString()}]${data.error ? " FAILED" : ""} ${decisionLatency}ms` +
+      (audioLatency != null ? `/${audioLatency}ms` : "") +
+      ` ${data.mood}${moodChanged ? " *" : ""}: ${data.scene}`;
+    $("cuelog").prepend(item);
+    logCue({ sendText, data, decisionLatency, audioLatency, moodChanged });
+  }
+}
+
+function showCueError(message) {
+  $("cueError").textContent = "⚠ " + message;
+  $("cueError").classList.add("show");
+  $("flashback").classList.add("failed");
+}
+
+function clearCueError() {
+  $("cueError").classList.remove("show");
+  $("flashback").classList.remove("failed");
+}
+
+function logCue({ sendText, data, decisionLatency, audioLatency, moodChanged }) {
+  fetch("/log", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      window_text: sendText,
+      mood: data.mood || "",
+      scene: data.scene || "",
+      sfx: data.sfx || [],
+      mood_changed: moodChanged,
+      decision_latency_ms: decisionLatency,
+      audio_latency_ms: audioLatency,
+      tokens_in: data.tokens_in || 0,
+      tokens_out: data.tokens_out || 0,
+      model: data.model || "",
+    }),
+  }).catch(err => console.warn("cue log failed:", err));
+}
+
+$("flashback").addEventListener("click", flashback);
+$("window").addEventListener("input", e => { $("windowVal").textContent = e.target.value; });
+// Only text-entry controls should keep SPACE for themselves; sliders and
+// buttons (which may hold focus after a click) should still trigger a flashback.
+function isTextEntry(el) {
+  if (!el) return false;
+  if (el.isContentEditable || el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
+  if (el.tagName === "INPUT") {
+    return !["range", "checkbox", "radio", "button", "submit", "reset", "color", "file"].includes(el.type);
+  }
+  return false;
+}
+document.addEventListener("keydown", e => {
+  if (e.code === "Space" && !isTextEntry(e.target)) {
+    e.preventDefault();
+    if (!e.repeat) flashback();
+  }
+});
+// Stop a focused button from also firing its own click on SPACE release.
+document.addEventListener("keyup", e => {
+  if (e.code === "Space" && !isTextEntry(e.target)) e.preventDefault();
+});
+
+startListening();
+initMoods();
+</script>
+</body>
+</html>

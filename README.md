@@ -1,0 +1,135 @@
+# DM Soundscape
+
+A single-page web app for tabletop DMs: the browser transcribes the table continuously, and
+when you tap **FLASHBACK** (button or `SPACE`) the last few seconds of narration go to an LLM
+that picks a mood, scene description, and sound effects — then the matching music crossfades in.
+
+FastAPI backend, vanilla JS frontend, no build step.
+
+## Requirements
+
+- Python 3.10+
+- **Chrome or Edge** — the frontend uses the Web Speech API (`SpeechRecognition`), which
+  Firefox and Safari do not implement. The page shows a clear status message if it is missing.
+- A microphone (the browser asks for permission on load).
+- A LiteLLM model endpoint — an [LiteLLM proxy](https://docs.litellm.ai/docs/proxy/quick_start)
+  or any OpenAI-compatible gateway.
+
+## Run
+
+```bash
+./run.sh
+```
+
+`run.sh` creates `.venv` if needed, installs `requirements.txt`, and starts the server on
+**http://localhost:8787**.
+
+Or manually:
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python app.py
+```
+
+Open <http://localhost:8787> in Chrome and allow microphone access. Use `localhost` — the
+Web Speech API and `getUserMedia` require a secure context, so a plain network IP will not work.
+
+## Configuration
+
+Copy the settings you need into `.env` (loaded via `python-dotenv`). Only `MODEL` and the API
+key matter; everything else has a default.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `MODEL` | `""` | LiteLLM model string, `<provider>/<model-id>` — e.g. `openai/external/haiku-5-5` |
+| `LITELLM_BASE_URL` | `""` | Proxy / OpenAI-compatible base URL (read by the LLM call) |
+| `LITELLM_API_KEY` | `""` | Key for that base URL |
+| `OPENAI_BASE_URL` | — | Alternative to `LITELLM_BASE_URL` |
+| `OPENAI_API_KEY` | — | Alternative to `LITELLM_API_KEY` |
+| `COST_IN_PER_MTOK` | `0.15` | USD per 1M input tokens, for `/stats` cost estimates |
+| `COST_OUT_PER_MTOK` | `0.60` | USD per 1M output tokens |
+| `PORT` | `8787` | Server port |
+
+The provider prefix in `MODEL` is required: use `openai/<id>` for an OpenAI-compatible proxy.
+List the IDs your proxy offers with:
+
+```bash
+curl -H "Authorization: Bearer $LITELLM_API_KEY" "$LITELLM_BASE_URL/v1/models"
+```
+
+`.env` is gitignored — never commit keys.
+
+## Usage
+
+- **Buffer** — the last 15 seconds of final transcript, timestamped, shown live on screen. The **Mute buffer** button pauses adding new speech to it; unmute to resume.
+  Interim (not-yet-final) words appear in grey and are not sent.
+- **Clear buffer** — empties the rolling buffer immediately (works while listening or muted).
+- **Window slider** — how much of the buffer a Flashback sends (5–15 s, default 12 s).
+- **FLASHBACK / `SPACE`** — sends the window text to the backend, gets back mood/scene/sfx,
+  plays the new track, and updates the scene panel. Debounced to one cue per 2 s, and a cue
+  already in flight blocks another.
+- **Mood buttons** — manual override, no LLM call.
+- **Pause music / Resume music** — fades the current track out over 1.5 s, then pauses it. Resume cancels a fade still in progress. Flashbacks while paused still update the mood, scene and cue log, but the new track is cued silently and starts when you resume.
+- **Volume slider**, **now-playing** display, **cue log**, and a latency readout splitting
+  decision time (tap → LLM response) from audio time (tap → first audible frame).
+- **Listening status** — shows listening / reconnecting / off, and a clear error with a
+  **Retry** button for denied microphone permission or a missing device.
+
+The LLM is called **only** on a Flashback tap — never on a timer or per utterance. Only
+transcript text leaves the browser; no audio is uploaded or stored.
+
+## Audio
+
+Drop royalty-free tracks into `audio/<mood>/`:
+
+```
+audio/calm/  audio/tense/  audio/combat/  audio/mystery/
+audio/tavern/  audio/horror/  audio/triumph/
+```
+
+Supported: `.mp3 .ogg .wav .m4a .flac .opus`. One file per mood is picked at random on each
+mood change and crossfaded over ~1.5 s. Moods with no tracks are disabled in the UI.
+
+## Campaign context
+
+`campaign.md` (setting, factions, NPCs, tone) is loaded into the system prompt so the LLM's
+moods and scenes fit your campaign. Without it the prompt falls back to "(none provided)".
+
+## Stats
+
+<http://localhost:8787/stats> shows cue count, median decision and audio latency, percent of
+cues where the mood changed, average tokens, and estimated cost per cue. Each cue is appended
+to `cues.jsonl` (gitignored):
+
+| Field | Meaning |
+| --- | --- |
+| `timestamp` | When the cue was logged |
+| `window_text` | Transcript text sent to the LLM |
+| `mood`, `scene`, `sfx` | LLM response |
+| `mood_changed` | Whether playback switched to a different mood |
+| `decision_latency_ms` | Tap → LLM response (every cue) |
+| `audio_latency_ms` | Tap → audio start; `null` unless the mood changed |
+| `tokens_in`, `tokens_out`, `model` | Usage reported by the provider |
+| `est_cost_usd` | Computed from the cost knobs above |
+
+## API
+
+| Route | Purpose |
+| --- | --- |
+| `GET /` | The app |
+| `POST /cue` | `{window_text, window_seconds}` → `{mood, track_url, scene, sfx, latency_ms, tokens_in, tokens_out, model}` |
+| `POST /log` | Browser → server cue log entry |
+| `GET /stats`, `GET /stats-data` | Stats page and its JSON |
+| `GET /moods` | Moods and per-mood track counts |
+| `GET /track/{mood}` | Random track URL for a mood (404 if unknown) |
+| `GET /audio/...` | Static audio files |
+
+## Notes
+
+- `/cue` calls LiteLLM once per Flashback with the last few seconds of narration plus
+  `campaign.md` in the system prompt, and parses the model's JSON defensively (code fences
+  stripped, mood validated against the mood enum). If the call or parsing fails, the previous
+  mood is kept and a short generic scene caption is returned (never the transcript).
+  Tokens come from `response.usage`; set `LLM_TIMEOUT_S` (default `20`) to bound the call.

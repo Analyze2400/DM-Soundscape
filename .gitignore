@@ -1,0 +1,19 @@
+# Secrets
+.env
+
+# Cue logs (transcript text + cost history)
+cues.jsonl
+
+# Audio files (generated soundscape)
+audio/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
+
+# Failure log (wiped on each launch)
+failures.log

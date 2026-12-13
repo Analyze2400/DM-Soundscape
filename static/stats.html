@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>DM Soundscape · Stats</title>
+  <style>
+    :root { color-scheme: dark; }
+    body { font-family: system-ui, sans-serif; background: #111; color: #eee; margin: 0; padding: 16px 24px; }
+    h1 { font-size: 18px; letter-spacing: 1px; margin: 0 0 4px; }
+    a { color: #7fd1ff; font-size: 13px; }
+    .cards { display: flex; gap: 12px; flex-wrap: wrap; margin: 16px 0; }
+    .card { background: #1b1b1f; border: 1px solid #2c2c33; border-radius: 8px; padding: 12px 16px; min-width: 150px; }
+    .card .k { font-size: 12px; color: #888; text-transform: uppercase; letter-spacing: 0.5px; }
+    .card .v { font-size: 24px; font-weight: 600; color: #ffd45e; margin-top: 4px; }
+    table { border-collapse: collapse; font-size: 13px; width: 100%; }
+    th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #26262c; color: #bbb; }
+    th { color: #777; font-weight: 500; }
+    td.wrap { max-width: 520px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .note { font-size: 12px; color: #666; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <h1>DM SOUNDSCAPE · STATS</h1>
+  <a href="/">← back to soundscape</a>
+  <div class="cards" id="cards"></div>
+  <h1 style="font-size:14px">Recent cues</h1>
+  <table>
+    <thead>
+      <tr><th>Time</th><th>Mood</th><th>Changed</th><th>Decision</th><th>Audio</th><th>Tok in</th><th>Tok out</th><th>Cost</th><th>Scene</th></tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <div class="note" id="note"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+
+function card(label, value, hint) {
+  const el = document.createElement("div");
+  el.className = "card";
+  el.innerHTML = `<div class="k"></div><div class="v"></div>`;
+  el.querySelector(".k").textContent = label;
+  el.querySelector(".v").textContent = value;
+  if (hint) el.title = hint;
+  return el;
+}
+
+function fmt(x, digits = 1) {
+  return Number.isFinite(x) ? x.toFixed(digits) : "—";
+}
+
+function fmtUsd(x) {
+  if (!Number.isFinite(x)) return "—";
+  if (x === 0) return "$0";
+  return x < 0.01 ? `$${x.toFixed(5)}` : `$${x.toFixed(3)}`;
+}
+
+async function load() {
+  const s = await (await fetch("/stats-data")).json();
+  $("cards").innerHTML = "";
+  $("cards").append(
+    card("Cues", s.cue_count),
+    card("Median decision latency", `${fmt(s.median_decision_latency_ms, 0)} ms`,
+         `Tap → LLM response, all ${s.decision_latency_cues} cues`),
+    card("Median audio latency", s.median_audio_latency_ms == null
+      ? "—" : `${fmt(s.median_audio_latency_ms, 0)} ms`,
+      `Tap → audio start, only the ${s.audio_latency_cues} cues that changed mood`),
+    card("Mood changed", `${fmt(s.mood_changed_pct, 1)}%`,
+         `${s.mood_changed_count} of ${s.cue_count} cues`),
+    card("Avg tokens in", fmt(s.avg_tokens_in, 0)),
+    card("Avg tokens out", fmt(s.avg_tokens_out, 0)),
+    card("Avg cost / cue", fmtUsd(s.avg_cost_per_cue_usd)),
+    card("Total cost", fmtUsd(s.total_cost_usd)),
+  );
+
+  $("rows").innerHTML = "";
+  for (const c of s.recent) {
+    const tr = document.createElement("tr");
+    for (const [text, cls] of [
+      [c.timestamp || "", ""],
+      [c.mood || "", ""],
+      [c.mood_changed ? "yes" : "no", ""],
+      [`${c.decision_latency_ms ?? "—"} ms`, ""],
+      [c.audio_latency_ms == null ? "—" : `${c.audio_latency_ms} ms`, ""],
+      [c.tokens_in, ""],
+      [c.tokens_out, ""],
+      [fmtUsd(c.est_cost_usd), ""],
+      [c.scene || "", "wrap"],
+    ]) {
+      const td = document.createElement("td");
+      td.textContent = text;
+      if (cls) td.className = cls;
+      tr.append(td);
+    }
+    $("rows").append(tr);
+  }
+  $("note").textContent =
+    `Estimated cost uses $${s.pricing_usd_per_mtok.in}/M in, $${s.pricing_usd_per_mtok.out}/M out ` +
+    `(override with COST_IN_PER_MTOK / COST_OUT_PER_MTOK). ` +
+    `Field coverage: decision latency on ${s.field_coverage.decision_latency_ms}/${s.cue_count} rows, ` +
+    `audio latency on ${s.field_coverage.audio_latency_ms_non_null} rows ` +
+    `(${s.field_coverage.audio_latency_ms_null} null), ` +
+    `mood_changed on ${s.field_coverage.mood_changed_bool}/${s.cue_count} rows.`;
+}
+
+load();
+</script>
+</body>
+</html>
