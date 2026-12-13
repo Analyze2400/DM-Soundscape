@@ -57,6 +57,34 @@
     #uploadStatus, #newMoodStatus { font-size: 12px; color: #888; min-height: 16px; word-break: break-word; }
     #uploadStatus.err, #newMoodStatus.err { color: #ff8080; }
     #uploadStatus.ok, #newMoodStatus.ok { color: #3ddc84; }
+    #campaignRow { display: flex; gap: 6px; max-width: 260px; }
+    #campaignRow select { flex: 1; min-width: 0; }
+    #campaignStatus, #campaignModalStatus { font-size: 12px; color: #888; min-height: 16px; word-break: break-word; }
+    #campaignStatus.err, #campaignModalStatus.err { color: #ff8080; }
+    #campaignStatus.ok, #campaignModalStatus.ok { color: #3ddc84; }
+    #campaignModal { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex;
+      align-items: center; justify-content: center; z-index: 100; }
+    #campaignModal[hidden] { display: none; }
+    #campaignForm { display: flex; flex-direction: column; gap: 8px; width: min(520px, 90vw);
+      background: #1b1b1b; border: 1px solid #444; border-radius: 8px; padding: 16px; }
+    #campaignForm h2 { margin: 0; font-size: 16px; }
+    #campaignText { resize: vertical; font: inherit; }
+    #keywordRow { margin-top: 8px; max-width: 260px; }
+    #keywordAddBtn, #keywordList button, #keywordCancel, #keywordBtn { font-size: 12px; padding: 4px 10px; border-radius: 4px;
+      border: 1px solid #3a3a44; background: #232329; color: #ccc; cursor: pointer; }
+    #keywordList div { font-size: 12px; color: #bbb; margin-top: 4px; display: flex; gap: 6px; align-items: center; }
+    #keywordList button { padding: 0 6px; }
+    #keywordModal { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex;
+      align-items: center; justify-content: center; z-index: 100; }
+    #keywordModal[hidden] { display: none; }
+    #keywordForm { display: flex; flex-direction: column; gap: 8px; width: min(520px, 90vw);
+      background: #1b1b1b; border: 1px solid #444; border-radius: 8px; padding: 16px; }
+    #keywordForm h2 { margin: 0; font-size: 16px; }
+    #keywordMoods { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: #ccc; }
+    #keywordMoods label { margin: 0; color: #ccc; display: flex; gap: 4px; align-items: center; }
+    #keywordStatus { font-size: 12px; color: #888; min-height: 16px; }
+    #keywordStatus.err { color: #ff8080; }
+    #campaignBtn:disabled { opacity: 0.5; cursor: progress; }
   </style>
 </head>
 <body>
@@ -67,8 +95,8 @@
       <div id="cueError" role="alert"></div>
       <div class="panel">
         <div id="listenStatus"><span id="listenDot" class="dot"></span><span id="listenState">listening off</span></div>
-        <label>Window: <span id="windowVal">12</span>s</label>
-        <input id="window" type="range" min="5" max="15" step="1" value="12" />
+        <label>Window: <span id="windowVal">8</span>s</label>
+        <input id="window" type="range" min="5" max="15" step="1" value="8" />
         <label>Volume</label>
         <input id="volume" type="range" min="0" max="1" step="0.05" value="0.8" />
         <label>Mood: <span id="mood" class="mood">—</span></label>
@@ -83,7 +111,18 @@
           <button id="uploadBtn" type="submit">Upload to mood</button>
           <div id="uploadStatus" role="status"></div>
         </form>
+        <label>Campaign</label>
+        <div id="campaignRow">
+          <select id="campaignSelect" aria-label="Active campaign"></select>
+          <button id="campaignAddBtn" type="button" aria-label="Add campaign" title="Add campaign">+</button>
+          <button id="campaignEditBtn" type="button" aria-label="Edit campaign" title="Edit campaign text">✎</button>
+        </div>
+        <div id="campaignStatus" role="status"></div>
         <label>Create a mood folder</label>
+        <div id="keywordRow">
+          <button id="keywordAddBtn" type="button">+ Keyword</button>
+          <div id="keywordList"></div>
+        </div>
         <form id="newMoodForm">
           <input id="newMoodName" type="text" maxlength="32" placeholder="e.g. rainy village" required />
           <button id="newMoodBtn" type="submit">Create mood</button>
@@ -100,6 +139,32 @@
       <div id="cuelog" class="panel"></div>
     </div>
   </div>
+
+<div id="campaignModal" role="dialog" aria-modal="true" aria-labelledby="campaignModalTitle" hidden>
+  <form id="campaignForm">
+    <h2 id="campaignModalTitle">New campaign</h2>
+    <input id="campaignName" type="text" maxlength="40" placeholder="Campaign title" required />
+    <textarea id="campaignText" rows="12" placeholder="Setting, factions, NPCs, tone…" required></textarea>
+    <div id="campaignCount" class="hint">0 / 4000</div>
+    <div id="campaignModalStatus" role="status"></div>
+    <button id="campaignBtn" type="submit">Add campaign</button>
+    <button id="campaignCancel" type="button">Cancel</button>
+  </form>
+</div>
+
+<div id="keywordModal" role="dialog" aria-modal="true" aria-labelledby="keywordTitle" hidden>
+  <form id="keywordForm">
+    <h2 id="keywordTitle">New keyword</h2>
+    <input id="keywordPhrase" type="text" maxlength="80" placeholder="Keyword or phrase" required />
+    <div class="hint">Moods (the AI picks among these when the keyword is heard)</div>
+    <div id="keywordMoods"></div>
+    <div class="hint">Tracks tied only to this keyword (optional)</div>
+    <input id="keywordFiles" type="file" multiple accept=".mp3,.ogg,.wav,.m4a,.flac,.opus,audio/*" />
+    <div id="keywordStatus" role="status"></div>
+    <button id="keywordBtn" type="submit">Create keyword</button>
+    <button id="keywordCancel" type="button">Cancel</button>
+  </form>
+</div>
 
 <script>
 const BUFFER_MS = 15000;
@@ -363,11 +428,200 @@ async function initMoods() {
   }
 }
 
+async function initKeywords() {
+  const box = $("keywordList");
+  try {
+    const { keywords } = await (await fetch("/keywords")).json();
+    box.innerHTML = "";
+    keywords.forEach(k => {
+      const row = document.createElement("div");
+      row.textContent = `"${k.phrase}" → ${k.moods.join(", ")}` + (k.tracks.length ? ` (${k.tracks.length} tracks)` : "");
+      const del = document.createElement("button");
+      del.textContent = "×";
+      del.title = "Delete keyword";
+      del.addEventListener("click", async () => {
+        await fetch("/keywords/" + encodeURIComponent(k.id), { method: "DELETE" });
+        initKeywords();
+      });
+      row.append(del);
+      box.append(row);
+    });
+  } catch (err) {
+    console.warn("could not load keywords", err);
+  }
+}
+
+async function openKeywordModal() {
+  $("keywordForm").reset();
+  $("keywordStatus").textContent = "";
+  $("keywordStatus").className = "";
+  const data = await (await fetch("/moods")).json();
+  const box = $("keywordMoods");
+  box.innerHTML = "";
+  data.moods.forEach(m => {
+    const l = document.createElement("label");
+    const c = document.createElement("input");
+    c.type = "checkbox";
+    c.value = m;
+    l.append(c, m);
+    box.append(l);
+  });
+  $("keywordModal").hidden = false;
+  $("keywordPhrase").focus();
+}
+
+function closeKeywordModal() { $("keywordModal").hidden = true; }
+
+$("keywordAddBtn").addEventListener("click", openKeywordModal);
+$("keywordCancel").addEventListener("click", closeKeywordModal);
+$("keywordModal").addEventListener("mousedown", e => { if (e.target === $("keywordModal")) closeKeywordModal(); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !$("keywordModal").hidden) closeKeywordModal();
+});
+$("keywordForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const form = new FormData();
+  form.append("phrase", $("keywordPhrase").value);
+  form.append("moods", [...document.querySelectorAll("#keywordMoods input:checked")].map(c => c.value).join(","));
+  [...$("keywordFiles").files].forEach(f => form.append("files", f));
+  $("keywordBtn").disabled = true;
+  try {
+    const res = await fetch("/keywords", { method: "POST", body: form });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    closeKeywordModal();
+    initKeywords();
+  } catch (err) {
+    $("keywordStatus").textContent = err.message;
+    $("keywordStatus").className = "err";
+  } finally {
+    $("keywordBtn").disabled = false;
+  }
+});
+
 function setUploadStatus(text, kind = "") {
   const el = $("uploadStatus");
   el.textContent = text;
   el.className = kind;
 }
+
+let campaignMax = 4000;
+async function initCampaigns() {
+  try {
+    const data = await (await fetch("/campaigns")).json();
+    campaignMax = data.max_chars;
+    const sel = $("campaignSelect");
+    sel.replaceChildren();
+    data.campaigns.forEach(c => sel.append(new Option(c, c)));
+    sel.value = data.selected;
+    $("campaignText").maxLength = campaignMax;
+    updateCampaignCount();
+  } catch (err) {
+    console.warn("could not load campaigns", err);
+  }
+}
+
+function updateCampaignCount() {
+  $("campaignCount").textContent = `${$("campaignText").value.length} / ${campaignMax}`;
+}
+$("campaignText").addEventListener("input", updateCampaignCount);
+
+function setCampaignStatus(msg, cls = "") {
+  $("campaignStatus").textContent = msg;
+  $("campaignStatus").className = cls;
+}
+
+function setModalStatus(msg, cls = "") {
+  $("campaignModalStatus").textContent = msg;
+  $("campaignModalStatus").className = cls;
+}
+
+let editingCampaign = null;  // null = adding a new campaign
+
+function openCampaignModal(editName = null, text = "") {
+  editingCampaign = editName;
+  setModalStatus("");
+  $("campaignModalTitle").textContent = editName ? "Edit campaign" : "New campaign";
+  $("campaignBtn").textContent = editName ? "Save changes" : "Add campaign";
+  $("campaignName").value = editName || "";
+  $("campaignName").readOnly = !!editName;
+  $("campaignText").value = text;
+  updateCampaignCount();
+  $("campaignModal").hidden = false;
+  (editName ? $("campaignText") : $("campaignName")).focus();
+}
+
+async function openEditCampaign() {
+  const name = $("campaignSelect").value;
+  if (!name) return;
+  try {
+    const res = await fetch(`/campaigns/${encodeURIComponent(name)}`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    openCampaignModal(data.name, data.text);
+  } catch (err) {
+    setCampaignStatus("Could not load campaign: " + err.message, "err");
+  }
+}
+
+function closeCampaignModal() {
+  $("campaignModal").hidden = true;
+}
+
+$("campaignAddBtn").addEventListener("click", () => openCampaignModal());
+$("campaignEditBtn").addEventListener("click", openEditCampaign);
+$("campaignCancel").addEventListener("click", closeCampaignModal);
+$("campaignModal").addEventListener("mousedown", e => { if (e.target === $("campaignModal")) closeCampaignModal(); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !$("campaignModal").hidden) closeCampaignModal();
+});
+
+$("campaignSelect").addEventListener("change", async e => {
+  try {
+    const res = await fetch("/campaigns/select", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: e.target.value }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    setCampaignStatus(`Active campaign: "${data.selected}".`, "ok");
+  } catch (err) {
+    setCampaignStatus("Could not switch campaign: " + err.message, "err");
+    initCampaigns();
+  }
+});
+
+$("campaignForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const name = $("campaignName").value.trim();
+  const text = $("campaignText").value.trim();
+  if (!name || !text) return setModalStatus("Enter a title and campaign text.", "err");
+  $("campaignBtn").disabled = true;
+  try {
+    const res = editingCampaign
+      ? await fetch(`/campaigns/${encodeURIComponent(editingCampaign)}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text }),
+        })
+      : await fetch("/campaigns", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name, text }),
+        });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    const wasEdit = !!editingCampaign;
+    closeCampaignModal();
+    await initCampaigns();
+    setCampaignStatus(wasEdit ? `Updated "${data.name}".` : `Saved "${data.name}". Select it above to use it.`, "ok");
+  } catch (err) {
+    setModalStatus("Could not save campaign: " + err.message, "err");
+  } finally {
+    $("campaignBtn").disabled = false;
+  }
+});
 
 $("newMoodForm").addEventListener("submit", async e => {
   e.preventDefault();
@@ -476,7 +730,14 @@ async function runFlashback(tapAt) {
   const moodChanged = !!data.mood && data.mood !== moodBefore;
   let audioLatency = null;
   let audioStarted = false;
-  if (moodChanged) {
+  if (data.keyword_track) {
+    const before = $("nowPlaying").textContent;
+    $("mood").textContent = data.mood;
+    highlightMood(data.mood);
+    await playTrack(data.track_url, data.mood);  // keyword-only track, even if the mood is unchanged
+    audioStarted = !paused && $("nowPlaying").textContent !== before;
+    if (audioStarted) audioLatency = Math.round(performance.now() - tapAt);
+  } else if (moodChanged) {
     const before = $("nowPlaying").textContent;
     await setMood(data.mood);  // plays + crossfades; early-returns (no restart) if same mood
     audioStarted = !paused && $("nowPlaying").textContent !== before;
@@ -499,7 +760,7 @@ async function runFlashback(tapAt) {
     item.textContent =
       `[${new Date().toLocaleTimeString()}]${data.error ? " FAILED" : ""} ${decisionLatency}ms` +
       (audioLatency != null ? `/${audioLatency}ms` : "") +
-      ` ${data.mood}${moodChanged ? " *" : ""}`;
+      ` ${data.mood}${moodChanged ? " *" : ""}${data.keyword ? ` [keyword: ${data.keyword}]` : ""}`;
     $("cuelog").prepend(item);
     logCue({ sendText, data, decisionLatency, audioLatency, moodChanged });
   }
@@ -540,6 +801,7 @@ $("window").addEventListener("input", e => { $("windowVal").textContent = e.targ
 // buttons (which may hold focus after a click) should still trigger a flashback.
 function isTextEntry(el) {
   if (!el) return false;
+  if (el.closest && el.closest("#campaignModal")) return true;
   if (el.isContentEditable || el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
   if (el.tagName === "INPUT") {
     return !["range", "checkbox", "radio", "button", "submit", "reset", "color", "file"].includes(el.type);
@@ -559,6 +821,8 @@ document.addEventListener("keyup", e => {
 
 startListening();
 initMoods();
+initKeywords();
+initCampaigns();
 </script>
 </body>
 </html>

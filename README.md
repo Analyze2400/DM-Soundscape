@@ -94,8 +94,11 @@ mood change and crossfaded over ~1.5 s. Moods with no tracks are disabled in the
 
 ## Campaign context
 
-`campaign.md` (setting, factions, NPCs, tone) is loaded into the system prompt so the LLM's
-moods fit your campaign. Without it the prompt falls back to "(none provided)".
+`campaign.md` (setting, factions, NPCs, tone) is the built-in **default** campaign. Use the
+**Campaign** panel to save your own (name + text, up to 4000 characters, `MAX_CAMPAIGN_CHARS`).
+Each is stored as `campaigns/<name>.md`; saving never overwrites an existing campaign. Only the
+selected campaign is sent to the LLM, and switching campaigns clears the cached prompt (and
+re-warms it) so themes never mix. The ✎ button edits the selected campaign's text (not its title). The selection persists in `campaigns/.selected`.
 
 ## Stats
 

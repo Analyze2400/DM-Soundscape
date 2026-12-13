@@ -20,12 +20,22 @@ load_dotenv()
 
 logger = logging.getLogger("dm_soundscape")
 
+async def warm_up() -> None:
+    # Warms the connection and prompt cache so the first real cue is fast.
+    try:
+        await call_llm("The party enters a quiet room.")
+    except Exception as e:
+        logger.warning("LLM warm-up failed: %s", e)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     # Every launch starts with an empty failure log.
     with open(FAILURES_PATH, "w", encoding="utf-8"):
         pass
+    warm = asyncio.create_task(warm_up())
     yield
+    warm.cancel()
 
 
 app = FastAPI(title="DM Soundscape", lifespan=lifespan)
@@ -34,7 +44,12 @@ BASE_DIR = os.path.dirname(__file__)
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 AUDIO_DIR = os.path.join(BASE_DIR, "audio")
 CUES_PATH = os.path.join(BASE_DIR, "cues.jsonl")
-CAMPAIGN_PATH = os.path.join(BASE_DIR, "campaign.md")
+CAMPAIGN_PATH = os.path.join(BASE_DIR, "campaign.md")  # built-in "default" campaign
+CAMPAIGNS_DIR = os.path.join(BASE_DIR, "campaigns")
+SELECTED_PATH = os.path.join(CAMPAIGNS_DIR, ".selected")
+DEFAULT_CAMPAIGN = "default"
+MAX_CAMPAIGN_CHARS = int(os.getenv("MAX_CAMPAIGN_CHARS", "4000"))
+MAX_CAMPAIGN_NAME_LEN = 40
 FAILURES_PATH = os.path.join(BASE_DIR, "failures.log")
 
 BUILTIN_MOODS = ["calm", "tense", "combat", "mystery", "tavern", "horror", "triumph"]
@@ -101,19 +116,70 @@ def playable_moods() -> list[str]:
     return [m for m in list_moods() if track_count(m)]
 
 
+_prompt_cache: dict = {"key": None, "text": ""}
+
+
+def campaign_path(name: str) -> str:
+    if name == DEFAULT_CAMPAIGN:
+        return CAMPAIGN_PATH
+    return os.path.join(CAMPAIGNS_DIR, f"{name}.md")
+
+
+def is_valid_campaign_name(name: str) -> bool:
+    return len(name) <= MAX_CAMPAIGN_NAME_LEN and bool(MOOD_NAME.match(name))
+
+
+def list_campaigns() -> list[str]:
+    names = [DEFAULT_CAMPAIGN] if os.path.isfile(CAMPAIGN_PATH) else []
+    if os.path.isdir(CAMPAIGNS_DIR):
+        custom = [f[:-3] for f in os.listdir(CAMPAIGNS_DIR)
+                  if f.endswith(".md") and f[:-3] != DEFAULT_CAMPAIGN and is_valid_campaign_name(f[:-3])]
+        names += sorted(custom)
+    return names
+
+
+def selected_campaign() -> str:
+    try:
+        with open(SELECTED_PATH, encoding="utf-8") as f:
+            name = f.read().strip()
+    except OSError:
+        name = DEFAULT_CAMPAIGN
+    return name if name in list_campaigns() else DEFAULT_CAMPAIGN
+
+
+def reset_llm_cache() -> None:
+    """Drop the cached prompt so only the newly selected campaign is ever sent."""
+    _prompt_cache.update(key=None, text="")
+
+
 def system_prompt() -> str:
-    with open(CAMPAIGN_PATH, encoding="utf-8") as f:
-        campaign = f.read().strip()
+    """Built once per campaign/mood set and reused (byte-identical, so provider prompt caching hits)."""
     offered = playable_moods() or list_moods()
-    return (
+    name = selected_campaign()
+    try:
+        mtime = os.path.getmtime(campaign_path(name))
+    except OSError:
+        mtime = None
+    key = (name, mtime, tuple(offered))
+    if _prompt_cache["key"] == key:
+        return _prompt_cache["text"]
+    try:
+        with open(campaign_path(name), encoding="utf-8") as f:
+            campaign = re.sub(r"\n{3,}", "\n\n", f.read().strip())
+    except OSError:
+        campaign = "(none provided)"
+    text = (
         "You are the score-keeper for a tabletop RPG. You pick background music mood from the "
         "Dungeon Master's narration.\n\n"
-        "Given the last few seconds of DM narration, respond with JSON ONLY (no markdown, no "
-        "commentary) of the form: {\"mood\": <one of " + ", ".join(offered) + ">, "
-        '"sfx": [<short sound effect names>]}.\n\n'
+        "Respond with ONLY compact JSON, no markdown, no commentary, no explanation: "
+        "{\"mood\": <one of " + ", ".join(offered) + ">, "
+        '"sfx": [<up to 3 short sound effect names>]}. '
+        'Example: {"mood": "tense", "sfx": ["door creak"]}\n\n'
         "Never reveal DM-only secrets and never invent player decisions.\n\n"
         "Campaign context:\n" + campaign
     )
+    _prompt_cache.update(key=key, text=text)
+    return text
 
 
 def parse_cue_json(content: str) -> dict:
@@ -156,17 +222,28 @@ def log_failure(stage: str, error: Exception | str, window_text: str = "") -> No
         f.write(line + "\n")
 
 
-def call_llm(window_text: str) -> tuple[dict, int, int, str]:
-    resp = litellm.completion(
+MAX_WINDOW_CHARS = 600
+MAX_OUTPUT_TOKENS = int(os.getenv("MAX_OUTPUT_TOKENS", "80"))
+
+
+async def call_llm(window_text: str, user_content: str | None = None) -> tuple[dict, int, int, str]:
+    window_text = window_text.strip()[-MAX_WINDOW_CHARS:]
+    user_content = user_content or f"DM narration:\n{window_text}"
+    resp = await litellm.acompletion(
         # Read at call time so .env / env changes apply without an import-time snapshot.
         model=os.getenv("MODEL"),
         api_key=os.getenv("LITELLM_API_KEY"),
         api_base=os.getenv("LITELLM_BASE_URL"),
         messages=[
-            {"role": "system", "content": system_prompt()},
-            {"role": "user", "content": f"Last few seconds of DM narration:\n{window_text}"},
+            {"role": "system", "content": [
+                {"type": "text", "text": system_prompt(), "cache_control": {"type": "ephemeral"}},
+            ]},
+            {"role": "user", "content": user_content},
         ],
         temperature=1.0,  # the haiku-5-5 model rejects any other value
+        max_tokens=MAX_OUTPUT_TOKENS,
+        response_format={"type": "json_object"},
+        drop_params=True,
         timeout=LLM_TIMEOUT_S,
     )
     content = resp.choices[0].message.content
@@ -184,21 +261,38 @@ async def cue(req: CueRequest):
     tokens_in = tokens_out = 0
     model = os.getenv("MODEL") or "(unknown)"
     error = None
+    # Keyword detection runs before the LLM; a hit replaces the buffer text sent to the AI.
+    kw = detect_keyword(req.window_text)
+    keyword_track = None
     try:
-        data, tokens_in, tokens_out, model = await asyncio.to_thread(call_llm, req.window_text)
-        mood = data["mood"]
+        if kw:
+            allowed = [m for m in kw["moods"] if m in list_moods()] or [DEFAULT_MOOD]
+            data, tokens_in, tokens_out, model = await call_llm("", keyword_prompt(kw, allowed))
+            mood = data["mood"] if data["mood"] in allowed else allowed[0]
+            keyword_track = pick_keyword_track(kw)
+        else:
+            data, tokens_in, tokens_out, model = await call_llm(req.window_text)
+            mood = data["mood"]
         sfx = data["sfx"]
     except Exception as e:  # network, parsing, schema, or timeout: keep playing what was playing
         error = f"{type(e).__name__}: {e}"[:300]
-        log_failure("cue", f"{error}; keeping previous mood {prev_mood}", req.window_text)
-        mood, sfx = prev_mood, []
+        if kw:
+            mood = next((m for m in kw["moods"] if m in list_moods()), DEFAULT_MOOD)
+            keyword_track = pick_keyword_track(kw)
+            log_failure("cue", f"{error}; using keyword '{kw['phrase']}' mood {mood}", req.window_text)
+        else:
+            log_failure("cue", f"{error}; keeping previous mood {prev_mood}", req.window_text)
+            mood = prev_mood
+        sfx = []
     last_mood["mood"] = mood
     latency_ms = int((time.perf_counter() - t0) * 1000)
     logger.info("cue mood=%s decision_latency_ms=%d tokens_in=%d tokens_out=%d model=%s",
                 mood, latency_ms, tokens_in, tokens_out, model)
     return {
         "mood": mood,
-        "track_url": pick_track(mood),
+        "track_url": keyword_track or pick_track(mood),
+        "keyword": kw["phrase"] if kw else None,
+        "keyword_track": bool(keyword_track),
         "sfx": sfx,
         "error": error,
         "latency_ms": latency_ms,
@@ -318,6 +412,90 @@ def percentile(values: list[float], p: float) -> float:
     return s[lo] + (s[hi] - s[lo]) * (k - lo)
 
 
+@app.get("/campaigns")
+async def campaigns():
+    names = list_campaigns()
+    return {"campaigns": names, "selected": selected_campaign(), "max_chars": MAX_CAMPAIGN_CHARS,
+            "max_name_len": MAX_CAMPAIGN_NAME_LEN}
+
+
+class CampaignCreate(BaseModel):
+    name: str
+    text: str
+
+
+class CampaignSelect(BaseModel):
+    name: str
+
+
+@app.post("/campaigns", status_code=201)
+async def create_campaign(req: CampaignCreate):
+    name = normalize_mood(req.name)
+    text = req.text.strip()
+    if not is_valid_campaign_name(name):
+        raise HTTPException(400, f"campaign names use letters, numbers, spaces, '-' or '_' "
+                                 f"(max {MAX_CAMPAIGN_NAME_LEN} characters)")
+    if not text:
+        raise HTTPException(400, "campaign text is empty")
+    if len(text) > MAX_CAMPAIGN_CHARS:
+        raise HTTPException(400, f"campaign text is over {MAX_CAMPAIGN_CHARS} characters")
+    if name in list_campaigns():
+        raise HTTPException(409, f"campaign '{name}' already exists")
+    os.makedirs(CAMPAIGNS_DIR, exist_ok=True)
+    try:
+        with open(campaign_path(name), "x", encoding="utf-8") as f:  # never overwrite
+            f.write(text + "\n")
+    except FileExistsError:
+        raise HTTPException(409, f"campaign '{name}' already exists")
+    logger.info("saved campaign %s (%d chars)", name, len(text))
+    return {"name": name, "chars": len(text)}
+
+
+@app.get("/campaigns/{name}")
+async def get_campaign(name: str):
+    if name not in list_campaigns():
+        raise HTTPException(404, "unknown campaign")
+    with open(campaign_path(name), encoding="utf-8") as f:
+        return {"name": name, "text": f.read().strip()}
+
+
+class CampaignUpdate(BaseModel):
+    text: str
+
+
+@app.put("/campaigns/{name}")
+async def update_campaign(name: str, req: CampaignUpdate):
+    text = req.text.strip()
+    if name not in list_campaigns():
+        raise HTTPException(404, "unknown campaign")
+    if not text:
+        raise HTTPException(400, "campaign text is empty")
+    if len(text) > MAX_CAMPAIGN_CHARS:
+        raise HTTPException(400, f"campaign text is over {MAX_CAMPAIGN_CHARS} characters")
+    with open(campaign_path(name), "w", encoding="utf-8") as f:
+        f.write(text + "\n")
+    if name == selected_campaign():
+        reset_llm_cache()
+        asyncio.create_task(warm_up())
+    logger.info("updated campaign %s (%d chars)", name, len(text))
+    return {"name": name, "chars": len(text)}
+
+
+@app.post("/campaigns/select")
+async def select_campaign(req: CampaignSelect):
+    name = normalize_mood(req.name)
+    if name not in list_campaigns():
+        raise HTTPException(404, "unknown campaign")
+    if name != selected_campaign():
+        os.makedirs(CAMPAIGNS_DIR, exist_ok=True)
+        with open(SELECTED_PATH, "w", encoding="utf-8") as f:
+            f.write(name)
+        reset_llm_cache()
+        last_mood["mood"] = DEFAULT_MOOD
+        asyncio.create_task(warm_up())
+    return {"selected": name}
+
+
 @app.get("/moods")
 async def moods():
     names = list_moods()
@@ -343,6 +521,113 @@ async def create_mood(req: MoodCreate):
         raise HTTPException(409, f"mood '{name}' already exists")
     logger.info("created mood folder audio/%s/", name)
     return {"mood": name, "tracks": 0}
+
+
+KEYWORDS_DIR = os.path.join(BASE_DIR, "keywords")
+KEYWORDS_PATH = os.path.join(KEYWORDS_DIR, "keywords.json")
+MAX_KEYWORD_LEN = 80
+
+
+def load_keywords() -> list[dict]:
+    try:
+        with open(KEYWORDS_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+        return data if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def save_keywords(items: list[dict]) -> None:
+    os.makedirs(KEYWORDS_DIR, exist_ok=True)
+    tmp = KEYWORDS_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(items, f, indent=2)
+    os.replace(tmp, KEYWORDS_PATH)
+
+
+def phrase_pattern(phrase: str) -> re.Pattern:
+    words = re.findall(r"\w+", phrase.lower())
+    return re.compile(r"(?<!\w)" + r"\W+".join(map(re.escape, words)) + r"(?!\w)")
+
+
+def detect_keyword(text: str) -> dict | None:
+    """Most recently spoken keyword in the text (longest phrase wins ties), or None."""
+    text = text.lower()
+    best, best_key = None, (-1, -1)
+    for kw in load_keywords():
+        if not re.search(r"\w", kw["phrase"]):
+            continue
+        last = None
+        for last in phrase_pattern(kw["phrase"]).finditer(text):
+            pass
+        if last and (last.start(), len(kw["phrase"])) > best_key:
+            best, best_key = kw, (last.start(), len(kw["phrase"]))
+    return best
+
+
+def keyword_prompt(kw: dict, moods: list[str]) -> str:
+    return (f'Keyword detected: "{kw["phrase"]}". The DM set this keyword to take precedence. '
+            f'Choose the mood from this list only: {", ".join(moods)}. '
+            f'Return JSON only: {{"mood": str, "sfx": [str]}}.')
+
+
+def pick_keyword_track(kw: dict) -> str | None:
+    folder = os.path.join(KEYWORDS_DIR, kw["id"])
+    files = [f for f in kw.get("tracks", []) if os.path.isfile(os.path.join(folder, f))]
+    return f"/keyword-audio/{kw['id']}/{random.choice(files)}" if files else None
+
+
+@app.get("/keywords")
+async def get_keywords():
+    return {"keywords": load_keywords()}
+
+
+@app.post("/keywords", status_code=201)
+async def create_keyword(phrase: str = Form(...), moods: str = Form(""),
+                         files: list[UploadFile] = File(default=[])):
+    phrase = " ".join(phrase.split())
+    files = [f for f in files if f.filename]
+    try:
+        if not phrase or not re.search(r"\w", phrase) or len(phrase) > MAX_KEYWORD_LEN:
+            raise HTTPException(400, f"keyword must contain letters/numbers (max {MAX_KEYWORD_LEN} characters)")
+        chosen = [m for m in dict.fromkeys(normalize_mood(m) for m in moods.split(",")) if m in list_moods()]
+        if not chosen and not files:
+            raise HTTPException(400, "pick at least one mood or upload a track")
+        items = load_keywords()
+        if any(k["phrase"].lower() == phrase.lower() for k in items):
+            raise HTTPException(409, f"keyword '{phrase}' already exists")
+        for f in files:
+            if not safe_track_name(f.filename).lower().endswith(AUDIO_EXTS):
+                raise HTTPException(400, f"unsupported file type; use one of: {', '.join(AUDIO_EXTS)}")
+        kid = f"{int(time.time() * 1000)}"
+        folder = os.path.join(KEYWORDS_DIR, kid)
+        saved = []
+        try:
+            if files:
+                os.makedirs(folder)
+            for f in files:
+                saved.append(await asyncio.to_thread(write_upload, f.file, folder, safe_track_name(f.filename)))
+        except BaseException:
+            shutil.rmtree(folder, ignore_errors=True)
+            raise
+    finally:
+        for f in files:
+            await f.close()
+    # Tracks-only keywords still need a mood for the indicator.
+    kw = {"id": kid, "phrase": phrase, "moods": chosen or [DEFAULT_MOOD], "tracks": saved}
+    save_keywords(items + [kw])
+    logger.info("created keyword '%s' moods=%s tracks=%d", phrase, kw["moods"], len(saved))
+    return kw
+
+
+@app.delete("/keywords/{kid}")
+async def delete_keyword(kid: str):
+    items = load_keywords()
+    if not any(k["id"] == kid for k in items):
+        raise HTTPException(404, "unknown keyword")
+    save_keywords([k for k in items if k["id"] != kid])
+    shutil.rmtree(os.path.join(KEYWORDS_DIR, os.path.basename(kid)), ignore_errors=True)
+    return {"deleted": kid}
 
 
 @app.get("/track/{mood}")
@@ -425,6 +710,8 @@ def pick_track(mood: str) -> str | None:
     return f"/audio/{mood}/{files[random.randrange(len(files))]}" if files else None
 
 
+os.makedirs(KEYWORDS_DIR, exist_ok=True)
+app.mount("/keyword-audio", StaticFiles(directory=KEYWORDS_DIR), name="keyword-audio")
 app.mount("/audio", StaticFiles(directory=AUDIO_DIR), name="audio")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
