@@ -26,7 +26,7 @@
   <h1 style="font-size:14px">Recent cues</h1>
   <table>
     <thead>
-      <tr><th>Time</th><th>Mood</th><th>Changed</th><th>Decision</th><th>Audio</th><th>Tok in</th><th>Tok out</th><th>Cost</th><th>Scene</th></tr>
+      <tr><th>Time</th><th>Mood</th><th>Changed</th><th>Decision</th><th>Audio</th><th>Tok in</th><th>Tok out</th><th>Cost</th></tr>
     </thead>
     <tbody id="rows"></tbody>
   </table>
@@ -85,7 +85,6 @@ async function load() {
       [c.tokens_in, ""],
       [c.tokens_out, ""],
       [fmtUsd(c.est_cost_usd), ""],
-      [c.scene || "", "wrap"],
     ]) {
       const td = document.createElement("td");
       td.textContent = text;

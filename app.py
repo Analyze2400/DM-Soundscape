@@ -5,12 +5,13 @@ import math
 import os
 import random
 import re
+import shutil
 import time
 from contextlib import asynccontextmanager
 
 import litellm
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -36,12 +37,15 @@ CUES_PATH = os.path.join(BASE_DIR, "cues.jsonl")
 CAMPAIGN_PATH = os.path.join(BASE_DIR, "campaign.md")
 FAILURES_PATH = os.path.join(BASE_DIR, "failures.log")
 
-MOODS = ["calm", "tense", "combat", "mystery", "tavern", "horror", "triumph"]
+BUILTIN_MOODS = ["calm", "tense", "combat", "mystery", "tavern", "horror", "triumph"]
+MOOD_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*(?: [a-z0-9_-]+)*$")
+MAX_MOOD_NAME_LEN = 32
 AUDIO_EXTS = (".mp3", ".ogg", ".wav", ".m4a", ".flac", ".opus")
+MAX_UPLOAD_BYTES = int(os.getenv("MAX_UPLOAD_MB", "200")) * 1024 * 1024
+UNSAFE_FILENAME_CHARS = re.compile(r"[^A-Za-z0-9 ._()'&-]+")
 
 MODEL = os.getenv("MODEL", "")
 LLM_TIMEOUT_S = float(os.getenv("LLM_TIMEOUT_S", "20"))
-DEFAULT_SCENE = "The world holds its breath for a moment."
 DEFAULT_MOOD = "calm"
 INVALID_SFX = re.compile(r"[^a-z0-9 _-]+")
 # USD per 1M tokens; env overrides take precedence: COST_IN_PER_MTOK / COST_OUT_PER_MTOK.
@@ -61,7 +65,6 @@ class CueRequest(BaseModel):
 class CueLog(BaseModel):
     window_text: str = ""
     mood: str = ""
-    scene: str = ""
     sfx: list[str] = []
     mood_changed: bool = False
     decision_latency_ms: int = 0
@@ -74,18 +77,41 @@ class CueLog(BaseModel):
 last_mood = {"mood": DEFAULT_MOOD}
 
 
+def normalize_mood(name: str) -> str:
+    return " ".join(str(name).strip().lower().split())
+
+
+def is_valid_mood_name(name: str) -> bool:
+    return len(name) <= MAX_MOOD_NAME_LEN and bool(MOOD_NAME.match(name))
+
+
+def list_moods() -> list[str]:
+    """Built-in moods first, then any other valid folder under audio/."""
+    custom = []
+    if os.path.isdir(AUDIO_DIR):
+        for entry in os.scandir(AUDIO_DIR):
+            name = entry.name
+            if entry.is_dir() and name not in BUILTIN_MOODS and is_valid_mood_name(name):
+                custom.append(name)
+    return BUILTIN_MOODS + sorted(custom)
+
+
+def playable_moods() -> list[str]:
+    """Moods with at least one track; the only ones worth offering to the LLM."""
+    return [m for m in list_moods() if track_count(m)]
+
+
 def system_prompt() -> str:
     with open(CAMPAIGN_PATH, encoding="utf-8") as f:
         campaign = f.read().strip()
+    offered = playable_moods() or list_moods()
     return (
-        "You are the score-keeper for a tabletop RPG. You pick background music mood and write "
-        "short atmospheric scene captions from the Dungeon Master's narration.\n\n"
+        "You are the score-keeper for a tabletop RPG. You pick background music mood from the "
+        "Dungeon Master's narration.\n\n"
         "Given the last few seconds of DM narration, respond with JSON ONLY (no markdown, no "
-        'commentary) of the form: {"mood": <one of ' + ", ".join(MOODS) + '>, '
-        '"scene": <a NEW one or two sentence atmospheric caption in present tense, not a copy '
-        'of the narration, no DM-only secrets>, "sfx": [<short sound effect names>]}.\n\n'
-        "Scene captions are shown to players: never reveal DM-only secrets, never repeat the "
-        "narration verbatim, and never invent player decisions.\n\n"
+        "commentary) of the form: {\"mood\": <one of " + ", ".join(offered) + ">, "
+        '"sfx": [<short sound effect names>]}.\n\n'
+        "Never reveal DM-only secrets and never invent player decisions.\n\n"
         "Campaign context:\n" + campaign
     )
 
@@ -102,13 +128,11 @@ def parse_cue_json(content: str) -> dict:
     if not isinstance(data, dict):
         raise ValueError("response is not a JSON object")
     mood = data.get("mood")
-    if not isinstance(mood, str) or mood.strip().lower() not in MOODS:
+    if not isinstance(mood, str) or normalize_mood(mood) not in list_moods():
         raise ValueError(f"invalid mood: {mood!r}")
-    scene = data.get("scene")
     sfx = data.get("sfx")
     return {
-        "mood": mood.strip().lower(),
-        "scene": scene.strip()[:400] if isinstance(scene, str) else "",
+        "mood": normalize_mood(mood),
         "sfx": clean_sfx(sfx),
     }
 
@@ -130,21 +154,6 @@ def log_failure(stage: str, error: Exception | str, window_text: str = "") -> No
     logger.error(line)
     with open(FAILURES_PATH, "a", encoding="utf-8") as f:
         f.write(line + "\n")
-
-
-def fallback_scene(mood: str) -> str:
-    return SCENES.get(mood, DEFAULT_SCENE)
-
-
-SCENES = {
-    "calm": "The road stretches on, quiet and patient, under a wide sky.",
-    "tense": "Shadows press close, and every sound feels too loud.",
-    "combat": "Steel meets steel, and there is no time left to think.",
-    "mystery": "Something unseen stirs in the half-light.",
-    "tavern": "Warm lamplight and low murmur fill the room, trouble kept at arm's length.",
-    "horror": "A cold that has nothing to do with the weather seeps under the skin.",
-    "triumph": "For a moment, the tide turns, and hope burns bright.",
-}
 
 
 def call_llm(window_text: str) -> tuple[dict, int, int, str]:
@@ -177,14 +186,12 @@ async def cue(req: CueRequest):
     error = None
     try:
         data, tokens_in, tokens_out, model = await asyncio.to_thread(call_llm, req.window_text)
-        if not data["scene"]:
-            raise ValueError("empty scene")
-        mood, scene = data["mood"], data["scene"]
+        mood = data["mood"]
         sfx = data["sfx"]
     except Exception as e:  # network, parsing, schema, or timeout: keep playing what was playing
         error = f"{type(e).__name__}: {e}"[:300]
         log_failure("cue", f"{error}; keeping previous mood {prev_mood}", req.window_text)
-        mood, scene, sfx = prev_mood, fallback_scene(prev_mood), []
+        mood, sfx = prev_mood, []
     last_mood["mood"] = mood
     latency_ms = int((time.perf_counter() - t0) * 1000)
     logger.info("cue mood=%s decision_latency_ms=%d tokens_in=%d tokens_out=%d model=%s",
@@ -192,7 +199,6 @@ async def cue(req: CueRequest):
     return {
         "mood": mood,
         "track_url": pick_track(mood),
-        "scene": scene,
         "sfx": sfx,
         "error": error,
         "latency_ms": latency_ms,
@@ -237,7 +243,6 @@ async def stats_data():
         if not c["mood_changed"] and c["audio_latency_ms"] is not None:
             c["mood_changed"] = True  # audio started, so the mood must have changed
         c.setdefault("mood", "")
-        c.setdefault("scene", "")
         c.setdefault("sfx", [])
         c.setdefault("window_text", "")
         return c
@@ -315,14 +320,90 @@ def percentile(values: list[float], p: float) -> float:
 
 @app.get("/moods")
 async def moods():
-    return {"moods": MOODS, "tracks": {m: track_count(m) for m in MOODS}}
+    names = list_moods()
+    return {"moods": names, "builtin": BUILTIN_MOODS,
+            "tracks": {m: track_count(m) for m in names}}
+
+
+class MoodCreate(BaseModel):
+    name: str
+
+
+@app.post("/moods", status_code=201)
+async def create_mood(req: MoodCreate):
+    name = normalize_mood(req.name)
+    if not is_valid_mood_name(name):
+        raise HTTPException(400, f"mood names use letters, numbers, spaces, '-' or '_' "
+                                 f"(max {MAX_MOOD_NAME_LEN} characters)")
+    if name in list_moods():
+        raise HTTPException(409, f"mood '{name}' already exists")
+    try:
+        os.makedirs(os.path.join(AUDIO_DIR, name))
+    except FileExistsError:
+        raise HTTPException(409, f"mood '{name}' already exists")
+    logger.info("created mood folder audio/%s/", name)
+    return {"mood": name, "tracks": 0}
 
 
 @app.get("/track/{mood}")
 async def track(mood: str):
-    if mood not in MOODS:
+    if mood not in list_moods():
         raise HTTPException(404, "unknown mood")
     return {"mood": mood, "track_url": pick_track(mood)}
+
+
+def safe_track_name(filename: str) -> str:
+    base = UNSAFE_FILENAME_CHARS.sub("_", os.path.basename(filename or "")).strip(" .")
+    stem, ext = os.path.splitext(base)
+    return f"{stem[:120].strip() or 'track'}{ext.lower()}"
+
+
+def write_upload(src, folder: str, name: str) -> str:
+    """Write the upload without overwriting an existing file; returns the saved filename."""
+    stem, ext = os.path.splitext(name)
+    written = 0
+    for n in range(1, 1000):
+        candidate = name if n == 1 else f"{stem} ({n}){ext}"
+        path = os.path.join(folder, candidate)
+        try:
+            dst = open(path, "xb")
+        except FileExistsError:
+            src.seek(0)
+            written = 0
+            continue
+        try:
+            with dst:
+                while chunk := src.read(1024 * 1024):
+                    written += len(chunk)
+                    if written > MAX_UPLOAD_BYTES:
+                        raise HTTPException(413, f"file exceeds {MAX_UPLOAD_BYTES // (1024 * 1024)} MB limit")
+                    dst.write(chunk)
+        except BaseException:
+            os.remove(path)
+            raise
+        return candidate
+    raise HTTPException(409, "could not find a free filename")
+
+
+@app.post("/upload")
+async def upload(file: UploadFile = File(...), mood: str = Form(...)):
+    mood = normalize_mood(mood)
+    if mood not in list_moods():
+        raise HTTPException(400, f"unknown mood '{mood}'; create it first or pick an existing one")
+    name = safe_track_name(file.filename)
+    if not name.lower().endswith(AUDIO_EXTS):
+        raise HTTPException(400, f"unsupported file type; use one of: {', '.join(AUDIO_EXTS)}")
+    folder = os.path.join(AUDIO_DIR, mood)
+    os.makedirs(folder, exist_ok=True)
+    try:
+        saved = await asyncio.to_thread(write_upload, file.file, folder, name)
+    except HTTPException:
+        raise
+    finally:
+        await file.close()
+    logger.info("uploaded %s -> audio/%s/", saved, mood)
+    return {"mood": mood, "filename": saved, "track_url": f"/audio/{mood}/{saved}",
+            "track_count": track_count(mood)}
 
 
 def track_files(mood: str) -> list[str]:

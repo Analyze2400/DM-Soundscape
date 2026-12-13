@@ -34,7 +34,6 @@
     #muteBtn, #clearBtn, #pauseBtn { margin-left: 8px; font-size: 12px; padding: 2px 8px; border-radius: 4px;
       border: 1px solid #3a3a44; background: #232329; color: #ccc; cursor: pointer; }
     #muteBtn.active, #pauseBtn.active { border-color: #c9a227; background: #322a08; color: #ffd45e; }
-    #scene { width: 360px; min-height: 200px; font-size: 14px; color: #ccc; }
     #cuelog { max-height: 240px; overflow: auto; font-size: 13px; color: #aaa; width: 360px; }
     label { font-size: 13px; color: #999; display: block; margin-top: 8px; }
     input[type=range] { width: 200px; }
@@ -48,6 +47,16 @@
     #moodBtns button.active { border-color: #c9a227; background: #322a08; color: #ffd45e; }
     #moodBtns button:disabled { opacity: 0.35; cursor: not-allowed; }
     #nowPlaying { font-size: 12px; color: #888; word-break: break-all; }
+    #uploadForm { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-width: 260px; }
+    #uploadForm select, #uploadForm input[type=file], #newMoodForm input { font-size: 13px; color: #ccc; }
+    #uploadForm select, #newMoodForm input { background: #232329; border: 1px solid #3a3a44; border-radius: 4px; padding: 4px; }
+    #uploadForm button, #newMoodForm button { align-self: flex-start; font-size: 12px; padding: 4px 10px; border-radius: 4px;
+      border: 1px solid #3a3a44; background: #232329; color: #ccc; cursor: pointer; }
+    #uploadForm button:disabled, #newMoodForm button:disabled { opacity: 0.5; cursor: progress; }
+    #newMoodForm { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-width: 260px; }
+    #uploadStatus, #newMoodStatus { font-size: 12px; color: #888; min-height: 16px; word-break: break-word; }
+    #uploadStatus.err, #newMoodStatus.err { color: #ff8080; }
+    #uploadStatus.ok, #newMoodStatus.ok { color: #3ddc84; }
   </style>
 </head>
 <body>
@@ -67,6 +76,19 @@
         <label>Now playing: <span id="nowPlaying">—</span></label>
         <button id="pauseBtn" type="button">Pause music</button>
         <label>Latency: <span id="latency">—</span></label>
+        <label>Add your own track</label>
+        <form id="uploadForm">
+          <input id="uploadFile" type="file" accept=".mp3,.ogg,.wav,.m4a,.flac,.opus,audio/*" required />
+          <select id="uploadMood" aria-label="Mood folder"></select>
+          <button id="uploadBtn" type="submit">Upload to mood</button>
+          <div id="uploadStatus" role="status"></div>
+        </form>
+        <label>Create a mood folder</label>
+        <form id="newMoodForm">
+          <input id="newMoodName" type="text" maxlength="32" placeholder="e.g. rainy village" required />
+          <button id="newMoodBtn" type="submit">Create mood</button>
+          <div id="newMoodStatus" role="status"></div>
+        </form>
       </div>
     </div>
     <div>
@@ -74,8 +96,6 @@
       <div id="buffer" class="panel"></div>
     </div>
     <div>
-      <label>Scene</label>
-      <div id="scene" class="panel"></div>
       <label>Cue log</label>
       <div id="cuelog" class="panel"></div>
     </div>
@@ -332,10 +352,73 @@ async function initMoods() {
       btn.addEventListener("click", () => setMood(m));
       box.append(btn);
     });
+    const select = $("uploadMood");
+    const previous = select.value;
+    select.innerHTML = "";
+    data.moods.forEach(m => select.append(new Option(`${m} (${data.tracks[m]})`, m)));
+    if (data.moods.includes(previous)) select.value = previous;
+    highlightMood(currentMood);
   } catch (err) {
     console.warn("could not load moods", err);
   }
 }
+
+function setUploadStatus(text, kind = "") {
+  const el = $("uploadStatus");
+  el.textContent = text;
+  el.className = kind;
+}
+
+$("newMoodForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const name = $("newMoodName").value.trim();
+  const status = $("newMoodStatus");
+  if (!name) return;
+  $("newMoodBtn").disabled = true;
+  try {
+    const res = await fetch("/moods", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    status.textContent = `Created "${data.mood}". Upload tracks to it above.`;
+    status.className = "ok";
+    $("newMoodName").value = "";
+    await initMoods();
+    $("uploadMood").value = data.mood;
+  } catch (err) {
+    status.textContent = "Could not create mood: " + err.message;
+    status.className = "err";
+  } finally {
+    $("newMoodBtn").disabled = false;
+  }
+});
+
+$("uploadForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const file = $("uploadFile").files[0];
+  const mood = $("uploadMood").value;
+  if (!file) return setUploadStatus("Choose an audio file first.", "err");
+  const form = new FormData();
+  form.append("file", file);
+  form.append("mood", mood);
+  $("uploadBtn").disabled = true;
+  setUploadStatus(`Uploading ${file.name}…`);
+  try {
+    const res = await fetch("/upload", { method: "POST", body: form });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    setUploadStatus(`Saved as ${data.filename} in ${data.mood}.`, "ok");
+    $("uploadFile").value = "";
+    await initMoods();  // enables the mood button if it was empty before
+  } catch (err) {
+    setUploadStatus("Upload failed: " + err.message, "err");
+  } finally {
+    $("uploadBtn").disabled = false;
+  }
+});
 
 $("volume").addEventListener("input", e => {
   masterVolume = Number(e.target.value);
@@ -412,12 +495,11 @@ async function runFlashback(tapAt) {
         : moodChanged && !audioStarted
           ? `decision ${decisionLatency} ms · audio unavailable`
           : `decision ${decisionLatency} ms`;
-    $("scene").textContent = data.scene || "";
     const item = document.createElement("div");
     item.textContent =
       `[${new Date().toLocaleTimeString()}]${data.error ? " FAILED" : ""} ${decisionLatency}ms` +
       (audioLatency != null ? `/${audioLatency}ms` : "") +
-      ` ${data.mood}${moodChanged ? " *" : ""}: ${data.scene}`;
+      ` ${data.mood}${moodChanged ? " *" : ""}`;
     $("cuelog").prepend(item);
     logCue({ sendText, data, decisionLatency, audioLatency, moodChanged });
   }
@@ -441,7 +523,6 @@ function logCue({ sendText, data, decisionLatency, audioLatency, moodChanged }) 
     body: JSON.stringify({
       window_text: sendText,
       mood: data.mood || "",
-      scene: data.scene || "",
       sfx: data.sfx || [],
       mood_changed: moodChanged,
       decision_latency_ms: decisionLatency,

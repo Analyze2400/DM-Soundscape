@@ -2,7 +2,7 @@
 
 A single-page web app for tabletop DMs: the browser transcribes the table continuously, and
 when you tap **FLASHBACK** (button or `SPACE`) the last few seconds of narration go to an LLM
-that picks a mood, scene description, and sound effects — then the matching music crossfades in.
+that picks a mood and sound effects — then the matching music crossfades in.
 
 FastAPI backend, vanilla JS frontend, no build step.
 
@@ -67,11 +67,11 @@ curl -H "Authorization: Bearer $LITELLM_API_KEY" "$LITELLM_BASE_URL/v1/models"
   Interim (not-yet-final) words appear in grey and are not sent.
 - **Clear buffer** — empties the rolling buffer immediately (works while listening or muted).
 - **Window slider** — how much of the buffer a Flashback sends (5–15 s, default 12 s).
-- **FLASHBACK / `SPACE`** — sends the window text to the backend, gets back mood/scene/sfx,
-  plays the new track, and updates the scene panel. Debounced to one cue per 2 s, and a cue
+- **FLASHBACK / `SPACE`** — sends the window text to the backend, gets back mood/sfx,
+  and plays the new track. Debounced to one cue per 2 s, and a cue
   already in flight blocks another.
 - **Mood buttons** — manual override, no LLM call.
-- **Pause music / Resume music** — fades the current track out over 1.5 s, then pauses it. Resume cancels a fade still in progress. Flashbacks while paused still update the mood, scene and cue log, but the new track is cued silently and starts when you resume.
+- **Pause music / Resume music** — fades the current track out over 1.5 s, then pauses it. Resume cancels a fade still in progress. Flashbacks while paused still update the mood and cue log, but the new track is cued silently and starts when you resume.
 - **Volume slider**, **now-playing** display, **cue log**, and a latency readout splitting
   decision time (tap → LLM response) from audio time (tap → first audible frame).
 - **Listening status** — shows listening / reconnecting / off, and a clear error with a
@@ -95,7 +95,7 @@ mood change and crossfaded over ~1.5 s. Moods with no tracks are disabled in the
 ## Campaign context
 
 `campaign.md` (setting, factions, NPCs, tone) is loaded into the system prompt so the LLM's
-moods and scenes fit your campaign. Without it the prompt falls back to "(none provided)".
+moods fit your campaign. Without it the prompt falls back to "(none provided)".
 
 ## Stats
 
@@ -107,7 +107,7 @@ to `cues.jsonl` (gitignored):
 | --- | --- |
 | `timestamp` | When the cue was logged |
 | `window_text` | Transcript text sent to the LLM |
-| `mood`, `scene`, `sfx` | LLM response |
+| `mood`, `sfx` | LLM response |
 | `mood_changed` | Whether playback switched to a different mood |
 | `decision_latency_ms` | Tap → LLM response (every cue) |
 | `audio_latency_ms` | Tap → audio start; `null` unless the mood changed |
@@ -119,7 +119,7 @@ to `cues.jsonl` (gitignored):
 | Route | Purpose |
 | --- | --- |
 | `GET /` | The app |
-| `POST /cue` | `{window_text, window_seconds}` → `{mood, track_url, scene, sfx, latency_ms, tokens_in, tokens_out, model}` |
+| `POST /cue` | `{window_text, window_seconds}` → `{mood, track_url, sfx, latency_ms, tokens_in, tokens_out, model}` |
 | `POST /log` | Browser → server cue log entry |
 | `GET /stats`, `GET /stats-data` | Stats page and its JSON |
 | `GET /moods` | Moods and per-mood track counts |
@@ -131,5 +131,5 @@ to `cues.jsonl` (gitignored):
 - `/cue` calls LiteLLM once per Flashback with the last few seconds of narration plus
   `campaign.md` in the system prompt, and parses the model's JSON defensively (code fences
   stripped, mood validated against the mood enum). If the call or parsing fails, the previous
-  mood is kept and a short generic scene caption is returned (never the transcript).
+  mood is kept and no sound effects are returned.
   Tokens come from `response.usage`; set `LLM_TIMEOUT_S` (default `20`) to bound the call.
