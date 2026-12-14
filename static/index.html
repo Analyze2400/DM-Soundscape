@@ -82,6 +82,14 @@
     #keywordForm h2 { margin: 0; font-size: 16px; }
     #keywordMoods { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: #ccc; }
     #keywordMoods label { margin: 0; color: #ccc; display: flex; gap: 4px; align-items: center; }
+    #keywordTracks { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: #ccc; }
+    #keywordTracks div { display: flex; gap: 6px; align-items: center; background: #232329; border: 1px solid #3a3a44;
+      border-radius: 4px; padding: 3px 6px; cursor: grab; }
+    #keywordTracks div.dragging { opacity: 0.4; }
+    #keywordTracks div.over { border-color: #3ddc84; }
+    #keywordTracks span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #keywordTracks button { font-size: 12px; padding: 0 6px; border: 1px solid #3a3a44; background: #1b1b1b;
+      color: #ccc; border-radius: 4px; cursor: pointer; }
     #keywordStatus { font-size: 12px; color: #888; min-height: 16px; }
     #keywordStatus.err { color: #ff8080; }
     #campaignBtn:disabled { opacity: 0.5; cursor: progress; }
@@ -156,9 +164,10 @@
   <form id="keywordForm">
     <h2 id="keywordTitle">New keyword</h2>
     <input id="keywordPhrase" type="text" maxlength="80" placeholder="Keyword or phrase" required />
-    <div class="hint">Moods (the AI picks among these when the keyword is heard)</div>
+    <div class="hint">Moods (optional; used after the custom tracks have all played)</div>
     <div id="keywordMoods"></div>
-    <div class="hint">Tracks tied only to this keyword (optional)</div>
+    <div class="hint">Tracks tied only to this keyword (optional). They play first, in this order; drag to reorder.</div>
+    <div id="keywordTracks"></div>
     <input id="keywordFiles" type="file" multiple accept=".mp3,.ogg,.wav,.m4a,.flac,.opus,audio/*" />
     <div id="keywordStatus" role="status"></div>
     <button id="keywordBtn" type="submit">Create keyword</button>
@@ -276,7 +285,23 @@ setInterval(() => { pruneBuffer(); renderBuffer(); }, 500);
 const FADE_MS = 1500;
 const XFADE_STEP_MS = 50;
 let players = [new Audio(), new Audio()];
-players.forEach(a => { a.loop = true; a.preload = "auto"; });
+players.forEach(a => {
+  a.loop = true;
+  a.preload = "auto";
+  // Keyword tracks don't loop: when one ends, the server supplies the next in sequence.
+  a.addEventListener("ended", async () => {
+    if (!a._kwId || players[activeIdx] !== a || paused) return;
+    try {
+      const data = await (await fetch(`/keywords/${encodeURIComponent(a._kwId)}/next`)).json();
+      if (data.track_url) {
+        $("mood").textContent = data.mood;
+        await playTrack(data.track_url, data.mood, a._kwId);
+      }
+    } catch (err) {
+      console.warn("next keyword track failed:", err);
+    }
+  });
+});
 let activeIdx = -1;
 let masterVolume = Number($("volume").value);
 let currentMood = null;
@@ -331,13 +356,15 @@ function renderPauseButton() {
 
 $("pauseBtn").addEventListener("click", () => paused ? resumeMusic() : pauseMusic());
 
-async function playTrack(url, mood) {
+async function playTrack(url, mood, keywordId = null) {
   const a = players[(activeIdx + 1) % 2];  // the idle player becomes the incoming one
   const b = players[activeIdx];
   if (a._fadeTimer) { clearInterval(a._fadeTimer); a._fadeTimer = null; }
   if (b && b._fadeTimer) { clearInterval(b._fadeTimer); b._fadeTimer = null; }
 
   a.src = url;
+  a._kwId = keywordId;
+  a.loop = !keywordId;
   a.volume = 0;
   if (paused) {
     // Cue the track silently; resumeMusic() starts it.
@@ -435,7 +462,12 @@ async function initKeywords() {
     box.innerHTML = "";
     keywords.forEach(k => {
       const row = document.createElement("div");
-      row.textContent = `"${k.phrase}" → ${k.moods.join(", ")}` + (k.tracks.length ? ` (${k.tracks.length} tracks)` : "");
+      row.textContent = `"${k.phrase}"` + (k.moods.length ? ` → ${k.moods.join(", ")}` : "") +
+        (k.tracks.length ? ` (${k.tracks.length} tracks)` : "");
+      const edit = document.createElement("button");
+      edit.textContent = "✎";
+      edit.title = "Edit keyword";
+      edit.addEventListener("click", () => openKeywordModal(k));
       const del = document.createElement("button");
       del.textContent = "×";
       del.title = "Delete keyword";
@@ -443,7 +475,7 @@ async function initKeywords() {
         await fetch("/keywords/" + encodeURIComponent(k.id), { method: "DELETE" });
         initKeywords();
       });
-      row.append(del);
+      row.append(edit, del);
       box.append(row);
     });
   } catch (err) {
@@ -451,10 +483,61 @@ async function initKeywords() {
   }
 }
 
-async function openKeywordModal() {
+// Entries are { token: "e:<filename>" | "n:<upload index>", label, file? } in play order.
+let editingKeyword = null;
+let keywordEntries = [];
+let newFiles = [];
+let dragFrom = null;
+
+function renderKeywordTracks() {
+  const box = $("keywordTracks");
+  box.innerHTML = "";
+  keywordEntries.forEach((entry, i) => {
+    const row = document.createElement("div");
+    row.draggable = true;
+    const num = document.createElement("b");
+    num.textContent = `${i + 1}.`;
+    const name = document.createElement("span");
+    name.textContent = entry.label;
+    name.title = entry.label;
+    const rm = document.createElement("button");
+    rm.type = "button";
+    rm.textContent = "×";
+    rm.title = "Remove track";
+    rm.addEventListener("click", () => { keywordEntries.splice(i, 1); renderKeywordTracks(); });
+    row.append(num, name, rm);
+    row.addEventListener("dragstart", e => {
+      dragFrom = i;
+      e.dataTransfer.effectAllowed = "move";
+      e.dataTransfer.setData("text/plain", String(i));
+      row.classList.add("dragging");
+    });
+    row.addEventListener("dragend", () => { dragFrom = null; row.classList.remove("dragging"); });
+    row.addEventListener("dragover", e => { if (dragFrom != null) { e.preventDefault(); row.classList.add("over"); } });
+    row.addEventListener("dragleave", () => row.classList.remove("over"));
+    row.addEventListener("drop", e => {
+      e.preventDefault();
+      if (dragFrom == null || dragFrom === i) return;
+      const [moved] = keywordEntries.splice(dragFrom, 1);
+      keywordEntries.splice(i, 0, moved);
+      dragFrom = null;
+      renderKeywordTracks();
+    });
+    box.append(row);
+  });
+}
+
+async function openKeywordModal(kw) {
+  editingKeyword = kw && kw.id ? kw : null;
   $("keywordForm").reset();
   $("keywordStatus").textContent = "";
   $("keywordStatus").className = "";
+  $("keywordTitle").textContent = editingKeyword ? "Edit keyword" : "New keyword";
+  $("keywordBtn").textContent = editingKeyword ? "Save changes" : "Create keyword";
+  $("keywordPhrase").value = editingKeyword ? editingKeyword.phrase : "";
+  newFiles = [];
+  keywordEntries = editingKeyword ? editingKeyword.tracks.map(t => ({ token: "e:" + t, label: t })) : [];
+  renderKeywordTracks();
   const data = await (await fetch("/moods")).json();
   const box = $("keywordMoods");
   box.innerHTML = "";
@@ -463,6 +546,7 @@ async function openKeywordModal() {
     const c = document.createElement("input");
     c.type = "checkbox";
     c.value = m;
+    c.checked = !!editingKeyword && editingKeyword.moods.includes(m);
     l.append(c, m);
     box.append(l);
   });
@@ -472,8 +556,16 @@ async function openKeywordModal() {
 
 function closeKeywordModal() { $("keywordModal").hidden = true; }
 
-$("keywordAddBtn").addEventListener("click", openKeywordModal);
+$("keywordAddBtn").addEventListener("click", () => openKeywordModal());
 $("keywordCancel").addEventListener("click", closeKeywordModal);
+$("keywordFiles").addEventListener("change", () => {
+  [...$("keywordFiles").files].forEach(f => {
+    keywordEntries.push({ token: "n:" + newFiles.length, label: f.name });
+    newFiles.push(f);
+  });
+  $("keywordFiles").value = "";
+  renderKeywordTracks();
+});
 $("keywordModal").addEventListener("mousedown", e => { if (e.target === $("keywordModal")) closeKeywordModal(); });
 document.addEventListener("keydown", e => {
   if (e.key === "Escape" && !$("keywordModal").hidden) closeKeywordModal();
@@ -483,12 +575,14 @@ $("keywordForm").addEventListener("submit", async e => {
   const form = new FormData();
   form.append("phrase", $("keywordPhrase").value);
   form.append("moods", [...document.querySelectorAll("#keywordMoods input:checked")].map(c => c.value).join(","));
-  [...$("keywordFiles").files].forEach(f => form.append("files", f));
+  form.append("order", JSON.stringify(keywordEntries.map(t => t.token)));
+  newFiles.forEach(f => form.append("files", f));
   $("keywordBtn").disabled = true;
   try {
-    const res = await fetch("/keywords", { method: "POST", body: form });
+    const url = editingKeyword ? "/keywords/" + encodeURIComponent(editingKeyword.id) : "/keywords";
+    const res = await fetch(url, { method: editingKeyword ? "PUT" : "POST", body: form });
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : `HTTP ${res.status}`);
     closeKeywordModal();
     initKeywords();
   } catch (err) {
@@ -734,7 +828,7 @@ async function runFlashback(tapAt) {
     const before = $("nowPlaying").textContent;
     $("mood").textContent = data.mood;
     highlightMood(data.mood);
-    await playTrack(data.track_url, data.mood);  // keyword-only track, even if the mood is unchanged
+    await playTrack(data.track_url, data.mood, data.keyword_id);  // keyword-only track, even if the mood is unchanged
     audioStarted = !paused && $("nowPlaying").textContent !== before;
     if (audioStarted) audioLatency = Math.round(performance.now() - tapAt);
   } else if (moodChanged) {

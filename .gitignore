@@ -15,5 +15,6 @@ __pycache__/
 # macOS
 .DS_Store
 
-# Failure log (wiped on each launch)
+# Logs (wiped on each launch)
 failures.log
+transaction.log

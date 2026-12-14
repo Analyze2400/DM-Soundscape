@@ -33,6 +33,8 @@ async def lifespan(_app: FastAPI):
     # Every launch starts with an empty failure log.
     with open(FAILURES_PATH, "w", encoding="utf-8"):
         pass
+    with open(TRANSACTION_PATH, "w", encoding="utf-8"):  # TEMPORARY debug log
+        pass
     warm = asyncio.create_task(warm_up())
     yield
     warm.cancel()
@@ -51,6 +53,7 @@ DEFAULT_CAMPAIGN = "default"
 MAX_CAMPAIGN_CHARS = int(os.getenv("MAX_CAMPAIGN_CHARS", "4000"))
 MAX_CAMPAIGN_NAME_LEN = 40
 FAILURES_PATH = os.path.join(BASE_DIR, "failures.log")
+TRANSACTION_PATH = os.path.join(BASE_DIR, "transaction.log")  # TEMPORARY debug log
 
 BUILTIN_MOODS = ["calm", "tense", "combat", "mystery", "tavern", "horror", "triumph"]
 MOOD_NAME = re.compile(r"^[a-z0-9][a-z0-9_-]*(?: [a-z0-9_-]+)*$")
@@ -90,6 +93,8 @@ class CueLog(BaseModel):
 
 
 last_mood = {"mood": DEFAULT_MOOD}
+last_window = {"text": ""}  # most recent narration buffer, reused when a keyword track ends
+KEYWORD_LLM_TIMEOUT_S = 8
 
 
 def normalize_mood(name: str) -> str:
@@ -223,12 +228,20 @@ def log_failure(stage: str, error: Exception | str, window_text: str = "") -> No
 
 
 MAX_WINDOW_CHARS = 600
-MAX_OUTPUT_TOKENS = int(os.getenv("MAX_OUTPUT_TOKENS", "80"))
+MAX_OUTPUT_TOKENS = int(os.getenv("MAX_OUTPUT_TOKENS", "1024"))
 
 
 async def call_llm(window_text: str, user_content: str | None = None) -> tuple[dict, int, int, str]:
     window_text = window_text.strip()[-MAX_WINDOW_CHARS:]
     user_content = user_content or f"DM narration:\n{window_text}"
+    system_text = system_prompt()
+    try:  # TEMPORARY debug log
+        with open(TRANSACTION_PATH, "a", encoding="utf-8") as f:
+            f.write(f"===== {time.strftime('%Y-%m-%dT%H:%M:%S%z')} model={os.getenv('MODEL')} "
+                    f"max_tokens={MAX_OUTPUT_TOKENS} response_format=json_object =====\n"
+                    f"--- SYSTEM ---\n{system_text}\n--- USER ---\n{user_content}\n")
+    except OSError:
+        pass
     resp = await litellm.acompletion(
         # Read at call time so .env / env changes apply without an import-time snapshot.
         model=os.getenv("MODEL"),
@@ -236,7 +249,7 @@ async def call_llm(window_text: str, user_content: str | None = None) -> tuple[d
         api_base=os.getenv("LITELLM_BASE_URL"),
         messages=[
             {"role": "system", "content": [
-                {"type": "text", "text": system_prompt(), "cache_control": {"type": "ephemeral"}},
+                {"type": "text", "text": system_text, "cache_control": {"type": "ephemeral"}},
             ]},
             {"role": "user", "content": user_content},
         ],
@@ -247,6 +260,11 @@ async def call_llm(window_text: str, user_content: str | None = None) -> tuple[d
         timeout=LLM_TIMEOUT_S,
     )
     content = resp.choices[0].message.content
+    try:  # TEMPORARY debug log
+        with open(TRANSACTION_PATH, "a", encoding="utf-8") as f:
+            f.write(f"--- RAW RESPONSE (finish_reason={resp.choices[0].finish_reason}) ---\n{content!r}\n\n")
+    except OSError:
+        pass
     usage = getattr(resp, "usage", None)
     tokens_in = int(getattr(usage, "prompt_tokens", 0) or 0)
     tokens_out = int(getattr(usage, "completion_tokens", 0) or 0)
@@ -261,29 +279,39 @@ async def cue(req: CueRequest):
     tokens_in = tokens_out = 0
     model = os.getenv("MODEL") or "(unknown)"
     error = None
-    # Keyword detection runs before the LLM; a hit replaces the buffer text sent to the AI.
     kw = detect_keyword(req.window_text)
+    if req.window_text.strip():
+        last_window["text"] = req.window_text
     keyword_track = None
+    sfx = []
     try:
         if kw:
-            allowed = [m for m in kw["moods"] if m in list_moods()] or [DEFAULT_MOOD]
-            data, tokens_in, tokens_out, model = await call_llm("", keyword_prompt(kw, allowed))
-            mood = data["mood"] if data["mood"] in allowed else allowed[0]
-            keyword_track = pick_keyword_track(kw)
+            kw_moods = keyword_moods(kw)
+            custom = keyword_next_custom(kw, restart=True)
+            if custom:
+                mood = kw_moods[0] if kw_moods else prev_mood
+            elif len(kw_moods) > 1:
+                data, tokens_in, tokens_out, model = await keyword_llm(kw, kw_moods, req.window_text)
+                mood = data["mood"] if data["mood"] in kw_moods else kw_moods[0]
+                sfx = data["sfx"]
+            else:
+                mood = kw_moods[0] if kw_moods else prev_mood
+            keyword_track = custom or keyword_mood_track(kw, mood)
         else:
             data, tokens_in, tokens_out, model = await call_llm(req.window_text)
             mood = data["mood"]
-        sfx = data["sfx"]
+            sfx = data["sfx"]
     except Exception as e:  # network, parsing, schema, or timeout: keep playing what was playing
         error = f"{type(e).__name__}: {e}"[:300]
+        sfx = []
         if kw:
-            mood = next((m for m in kw["moods"] if m in list_moods()), DEFAULT_MOOD)
-            keyword_track = pick_keyword_track(kw)
+            kw_moods = keyword_moods(kw)
+            mood = kw_moods[0] if kw_moods else prev_mood
+            keyword_track = keyword_next_custom(kw, restart=True) or keyword_mood_track(kw, mood)
             log_failure("cue", f"{error}; using keyword '{kw['phrase']}' mood {mood}", req.window_text)
         else:
             log_failure("cue", f"{error}; keeping previous mood {prev_mood}", req.window_text)
             mood = prev_mood
-        sfx = []
     last_mood["mood"] = mood
     latency_ms = int((time.perf_counter() - t0) * 1000)
     logger.info("cue mood=%s decision_latency_ms=%d tokens_in=%d tokens_out=%d model=%s",
@@ -292,6 +320,7 @@ async def cue(req: CueRequest):
         "mood": mood,
         "track_url": keyword_track or pick_track(mood),
         "keyword": kw["phrase"] if kw else None,
+        "keyword_id": kw["id"] if kw else None,
         "keyword_track": bool(keyword_track),
         "sfx": sfx,
         "error": error,
@@ -565,16 +594,138 @@ def detect_keyword(text: str) -> dict | None:
     return best
 
 
-def keyword_prompt(kw: dict, moods: list[str]) -> str:
-    return (f'Keyword detected: "{kw["phrase"]}". The DM set this keyword to take precedence. '
-            f'Choose the mood from this list only: {", ".join(moods)}. '
+def keyword_prompt(kw: dict, moods: list[str], narration: str = "") -> str:
+    narration = narration.strip()[-MAX_WINDOW_CHARS:]
+    context = f"DM narration:\n{narration}\n\n" if narration else ""
+    return (f'{context}Keyword detected: "{kw["phrase"]}". The DM set this keyword to take precedence. '
+            f'Choose the mood that best fits the narration from this list only: {", ".join(moods)}. '
             f'Return JSON only: {{"mood": str, "sfx": [str]}}.')
 
 
-def pick_keyword_track(kw: dict) -> str | None:
+async def keyword_llm(kw: dict, moods: list[str], narration: str):
+    return await asyncio.wait_for(call_llm("", keyword_prompt(kw, moods, narration)), KEYWORD_LLM_TIMEOUT_S)
+
+
+def keyword_moods(kw: dict) -> list[str]:
+    existing = list_moods()
+    return [m for m in kw.get("moods", []) if m in existing]
+
+
+def keyword_files(kw: dict) -> list[str]:
     folder = os.path.join(KEYWORDS_DIR, kw["id"])
-    files = [f for f in kw.get("tracks", []) if os.path.isfile(os.path.join(folder, f))]
-    return f"/keyword-audio/{kw['id']}/{random.choice(files)}" if files else None
+    return [f for f in kw.get("tracks", []) if os.path.isfile(os.path.join(folder, f))]
+
+
+# Custom tracks played so far per keyword (resets on restart or when the keyword is edited).
+keyword_progress: dict[str, int] = {}
+
+
+def keyword_next_custom(kw: dict, restart: bool = False) -> str | None:
+    """Next custom track in the DM's order. Once all have played, only keywords without
+    a usable mood keep looping through them; otherwise the caller picks from the moods.
+    restart=True (a fresh mention of the keyword) starts the sequence over instead."""
+    files = keyword_files(kw)
+    if not files:
+        return None
+    n = keyword_progress.get(kw["id"], 0)
+    if n >= len(files) and keyword_moods(kw):
+        if not restart:
+            return None
+        n = 0
+    keyword_progress[kw["id"]] = n + 1
+    return f"/keyword-audio/{kw['id']}/{files[n % len(files)]}"
+
+
+def keyword_mood_track(kw: dict, mood: str) -> str | None:
+    return pick_track(mood) if mood in keyword_moods(kw) else None
+
+
+def parse_moods(moods: str) -> list[str]:
+    return [m for m in dict.fromkeys(normalize_mood(m) for m in moods.split(",")) if m in list_moods()]
+
+
+def resolve_tracks(existing: list[str], new_names: list[str], order: str | None) -> list[tuple[str, int | None]]:
+    """Final track order as (existing filename, None) or ("", index into new uploads).
+
+    `order` is a JSON list of "e:<filename>" / "n:<upload index>"; existing tracks left
+    out are removed, uploads left out are appended."""
+    if order is None:
+        return [(e, None) for e in existing] + [("", i) for i in range(len(new_names))]
+    try:
+        tokens = json.loads(order)
+        assert isinstance(tokens, list)
+    except (ValueError, AssertionError):
+        raise HTTPException(400, "invalid track order")
+    result, seen = [], set()
+    for t in tokens:
+        if not isinstance(t, str) or t in seen:
+            raise HTTPException(400, "invalid track order")
+        seen.add(t)
+        if t.startswith("e:") and t[2:] in existing:
+            result.append((t[2:], None))
+        elif t.startswith("n:") and t[2:].isdigit() and int(t[2:]) < len(new_names):
+            result.append(("", int(t[2:])))
+        else:
+            raise HTTPException(400, "invalid track order")
+    result += [("", i) for i in range(len(new_names)) if f"n:{i}" not in seen]
+    return result
+
+
+async def save_keyword(kid: str | None, phrase: str, moods: str, files: list[UploadFile], order: str | None):
+    phrase = " ".join(phrase.split())
+    files = [f for f in files if f.filename]
+    folder = None
+    written: list[str] = []
+    try:
+        if not phrase or not re.search(r"\w", phrase) or len(phrase) > MAX_KEYWORD_LEN:
+            raise HTTPException(400, f"keyword must contain letters/numbers (max {MAX_KEYWORD_LEN} characters)")
+        items = load_keywords()
+        current = next((k for k in items if k["id"] == kid), None) if kid else None
+        if kid and not current:
+            raise HTTPException(404, "unknown keyword")
+        if any(k["phrase"].lower() == phrase.lower() and k["id"] != kid for k in items):
+            raise HTTPException(409, f"keyword '{phrase}' already exists")
+        for f in files:
+            if not safe_track_name(f.filename).lower().endswith(AUDIO_EXTS):
+                raise HTTPException(400, f"unsupported file type; use one of: {', '.join(AUDIO_EXTS)}")
+        chosen = parse_moods(moods)
+        plan = resolve_tracks(current.get("tracks", []) if current else [], [f.filename for f in files], order)
+        if not chosen and not plan:
+            raise HTTPException(400, "pick at least one mood or upload a track")
+        new_id = kid or f"{int(time.time() * 1000)}"
+        folder = os.path.join(KEYWORDS_DIR, new_id)
+        created_folder = not os.path.isdir(folder)
+        try:
+            if files:
+                os.makedirs(folder, exist_ok=True)
+            saved = {}
+            for i, f in enumerate(files):
+                saved[i] = await asyncio.to_thread(write_upload, f.file, folder, safe_track_name(f.filename))
+                written.append(saved[i])
+        except BaseException:
+            for name in written:
+                try:
+                    os.remove(os.path.join(folder, name))
+                except OSError:
+                    pass
+            if created_folder:
+                shutil.rmtree(folder, ignore_errors=True)
+            raise
+        tracks = [e if i is None else saved[i] for e, i in plan]
+    finally:
+        for f in files:
+            await f.close()
+    kw = {"id": new_id, "phrase": phrase, "moods": chosen, "tracks": tracks}
+    save_keywords([kw if k["id"] == new_id else k for k in items] if current else items + [kw])
+    if current:
+        for name in set(current.get("tracks", [])) - set(tracks):
+            try:
+                os.remove(os.path.join(folder, os.path.basename(name)))
+            except OSError:
+                pass
+        keyword_progress.pop(new_id, None)
+    logger.info("%s keyword '%s' moods=%s tracks=%d", "updated" if current else "created", phrase, chosen, len(tracks))
+    return kw
 
 
 @app.get("/keywords")
@@ -583,41 +734,40 @@ async def get_keywords():
 
 
 @app.post("/keywords", status_code=201)
-async def create_keyword(phrase: str = Form(...), moods: str = Form(""),
+async def create_keyword(phrase: str = Form(...), moods: str = Form(""), order: str | None = Form(None),
                          files: list[UploadFile] = File(default=[])):
-    phrase = " ".join(phrase.split())
-    files = [f for f in files if f.filename]
-    try:
-        if not phrase or not re.search(r"\w", phrase) or len(phrase) > MAX_KEYWORD_LEN:
-            raise HTTPException(400, f"keyword must contain letters/numbers (max {MAX_KEYWORD_LEN} characters)")
-        chosen = [m for m in dict.fromkeys(normalize_mood(m) for m in moods.split(",")) if m in list_moods()]
-        if not chosen and not files:
-            raise HTTPException(400, "pick at least one mood or upload a track")
-        items = load_keywords()
-        if any(k["phrase"].lower() == phrase.lower() for k in items):
-            raise HTTPException(409, f"keyword '{phrase}' already exists")
-        for f in files:
-            if not safe_track_name(f.filename).lower().endswith(AUDIO_EXTS):
-                raise HTTPException(400, f"unsupported file type; use one of: {', '.join(AUDIO_EXTS)}")
-        kid = f"{int(time.time() * 1000)}"
-        folder = os.path.join(KEYWORDS_DIR, kid)
-        saved = []
+    return await save_keyword(None, phrase, moods, files, order)
+
+
+@app.get("/keywords/{kid}/next")
+async def next_keyword_track(kid: str):
+    """Called when a keyword track finishes: next custom track, then random from its moods."""
+    kw = next((k for k in load_keywords() if k["id"] == kid), None)
+    if not kw:
+        raise HTTPException(404, "unknown keyword")
+    url = keyword_next_custom(kw)
+    moods = [m for m in keyword_moods(kw) if track_files(m)]
+    mood = random.choice(moods) if moods else last_mood["mood"]
+    if not url and len(moods) > 1 and last_window["text"].strip():
         try:
-            if files:
-                os.makedirs(folder)
-            for f in files:
-                saved.append(await asyncio.to_thread(write_upload, f.file, folder, safe_track_name(f.filename)))
-        except BaseException:
-            shutil.rmtree(folder, ignore_errors=True)
-            raise
-    finally:
-        for f in files:
-            await f.close()
-    # Tracks-only keywords still need a mood for the indicator.
-    kw = {"id": kid, "phrase": phrase, "moods": chosen or [DEFAULT_MOOD], "tracks": saved}
-    save_keywords(items + [kw])
-    logger.info("created keyword '%s' moods=%s tracks=%d", phrase, kw["moods"], len(saved))
-    return kw
+            data, *_ = await keyword_llm(kw, moods, last_window["text"])
+            if data["mood"] in moods:
+                mood = data["mood"]
+        except Exception as e:  # keep the random mood chosen above so the music never stops
+            log_failure("keyword-next", f"{type(e).__name__}: {e}"[:300] + f"; random mood {mood} for '{kw['phrase']}'",
+                        last_window["text"])
+    if not url and moods:
+        url = pick_track(mood)
+    if url and moods and url.startswith("/keyword-audio/"):
+        mood = keyword_moods(kw)[0]
+    last_mood["mood"] = mood
+    return {"mood": mood, "track_url": url}
+
+
+@app.put("/keywords/{kid}")
+async def update_keyword(kid: str, phrase: str = Form(...), moods: str = Form(""), order: str | None = Form(None),
+                         files: list[UploadFile] = File(default=[])):
+    return await save_keyword(kid, phrase, moods, files, order)
 
 
 @app.delete("/keywords/{kid}")
@@ -626,6 +776,7 @@ async def delete_keyword(kid: str):
     if not any(k["id"] == kid for k in items):
         raise HTTPException(404, "unknown keyword")
     save_keywords([k for k in items if k["id"] != kid])
+    keyword_progress.pop(kid, None)
     shutil.rmtree(os.path.join(KEYWORDS_DIR, os.path.basename(kid)), ignore_errors=True)
     return {"deleted": kid}
 
