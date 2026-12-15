@@ -5,7 +5,17 @@
 cues.jsonl
 
 # Audio files (generated soundscape)
-audio/
+audio/calm/A New Adventure   D&D TTRPG Adventure Music   1 Hour (No AI).m4a
+audio/calm/D&D RPG Adventure Music Mix   1 Hour   Royalty Free   Travis Savoie.m4a
+audio/combat/Deadly Combat   D&D TTRPG Battle Combat Fight Music   1 Hour   Copyright free.m4a
+audio/combat/Winter's Wrath - An Epic Rime Of The Frostmaiden Soundtrack by Travis Savoie.m4a
+audio/horror/D&D RPG Ominous Music Mix   1 Hour   Royalty Free   Travis Savoie.m4a
+audio/mystery/Into The Mists - An Epic Curse Of Strahd Soundtrack By Travis Savoie.m4a
+audio/mystery/Unveiling Secrets   D&D TTRPG Mystery Music   1 Hour (No AI).m4a
+audio/sad/A Tragedy   Sad Ambient Music   D&D Fantasy Background Music   RPG Music (No Copyright).m4a
+audio/tavern/D&D RPG Magical Whimsical Music Mix   1 Hour   Royalty Free   Travis Savoie.m4a
+audio/tense/Tense Expedition   D&D TTRPG Adventure Music   1 Hour.m4a
+audio/triumph/Adventure Calls - An Epic Waterdeep Dragon Heist Soundtrack by Travis Savoie.m4a
 
 # Python
 .venv/
