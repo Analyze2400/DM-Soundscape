@@ -28,3 +28,6 @@ __pycache__/
 # Logs (wiped on each launch)
 failures.log
 transaction.log
+
+# Keyword triggers and their custom sound files (user data)
+keywords/
