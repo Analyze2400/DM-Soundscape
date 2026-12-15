@@ -63,9 +63,10 @@ curl -H "Authorization: Bearer $LITELLM_API_KEY" "$LITELLM_BASE_URL/v1/models"
 
 ## Usage
 
-- **Buffer** — the last 15 seconds of final transcript, timestamped, shown live on screen. The **Mute buffer** button pauses adding new speech to it; unmute to resume.
+- **Buffer** — the last 15 seconds of final transcript, timestamped, shown live on screen.
+- **Listening pill** (header) — click (or Enter/Space) to stop the browser's speech recognition; click again to resume.
   Interim (not-yet-final) words appear in grey and are not sent.
-- **Clear buffer** — empties the rolling buffer immediately (works while listening or muted).
+- **Clear buffer** — empties the rolling buffer immediately (works while listening or paused).
 - **Window slider** — how much of the buffer a Flashback sends (5–15 s, default 12 s).
 - **FLASHBACK / `SPACE`** — sends the window text to the backend, gets back mood/sfx,
   and plays the new track. Debounced to one cue per 2 s, and a cue

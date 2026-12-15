@@ -2,151 +2,373 @@
 <html lang="en">
 <head>
   <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>DM Soundscape</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;700&family=Cinzel+Decorative:wght@700&family=EB+Garamond:ital,wght@0,400;0,600;1,400&display=swap" rel="stylesheet" />
   <style>
-    :root { color-scheme: dark; }
-    body { font-family: system-ui, sans-serif; background: #111; color: #eee; margin: 0; padding: 16px 24px; }
-    h1 { font-size: 18px; margin: 0 0 12px; letter-spacing: 1px; }
-    .row { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
-    .panel { background: #1b1b1f; border: 1px solid #2c2c33; border-radius: 8px; padding: 12px; }
-    #flashback { font-size: 28px; font-weight: 700; padding: 28px 56px; border-radius: 12px;
-      border: 2px solid #c9a227; background: #322a08; color: #ffd45e; cursor: pointer;
-      display: block; margin-bottom: 12px;
+    :root {
+      color-scheme: light;
+      --ink: #2b1d10;
+      --ink-soft: #5a4630;
+      --ink-faint: #8a7457;
+      --parchment: #f4e4c1;
+      --parchment-dark: #e6cf9f;
+      --crimson: #8b1a1a;
+      --crimson-dark: #5e0f0f;
+      --gold: #c9a227;
+      --gold-light: #f0d878;
+      --leather: #3a2416;
+      --ok: #2f6b2f;
+      --err: #a11d1d;
+      --display: "Cinzel", "Trajan Pro", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+      --fancy: "Cinzel Decorative", "Cinzel", "Palatino Linotype", Georgia, serif;
+      --body: "EB Garamond", "Garamond", "Palatino Linotype", "Book Antiqua", Georgia, serif;
     }
-    #flashback:disabled { opacity: 0.5; cursor: progress; }
-    #flashback:active { transform: scale(0.98); }
-    #flashback.failed { border-color: #ff4d4d; background: #3a1010; color: #ff8080; }
-    #cueError { display: none; max-width: 420px; margin: -4px 0 12px; padding: 8px 12px; border-radius: 6px;
-      border: 1px solid #ff4d4d; background: #3a1010; color: #ff8080; font-size: 13px; word-break: break-word; }
-    #cueError.show { display: block; }
-    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #444; margin-right: 6px; flex: none; }
-    .dot.on { background: #3ddc84; box-shadow: 0 0 8px #3ddc84; }
-    .dot.warn { background: #e0b452; }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      margin: 0; overflow: hidden; color: var(--ink); font-family: var(--body); font-size: 15px;
+      background:
+        radial-gradient(ellipse at 50% 0%, rgba(255, 200, 120, 0.12), transparent 60%),
+        repeating-linear-gradient(45deg, rgba(0,0,0,0.05) 0 2px, transparent 2px 6px),
+        linear-gradient(160deg, #4a2e1c, #2a170d 70%);
+    }
+    .app {
+      height: 100vh; display: grid; grid-template-rows: auto 1fr; gap: 12px; padding: 12px 18px 16px;
+    }
+
+    /* ---------- header ---------- */
+    header {
+      display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px;
+      color: var(--gold-light);
+    }
+    h1 {
+      grid-column: 2; margin: 0; font-family: var(--fancy); font-size: 28px; letter-spacing: 3px;
+      text-align: center; color: var(--gold-light); text-shadow: 0 2px 0 #000, 0 0 18px rgba(240, 200, 100, 0.35);
+      white-space: nowrap;
+    }
+    h1 .flourish { color: var(--gold); font-size: 20px; vertical-align: middle; margin: 0 10px; }
+    .tagline { display: block; font-family: var(--body); font-style: italic; font-size: 13px; letter-spacing: 1px;
+      color: #d8c08a; text-shadow: none; margin-top: -2px; }
+    #listenStatus {
+      justify-self: start; display: flex; align-items: center; gap: 6px; font-family: var(--display); font-size: 13px;
+      letter-spacing: 1px; color: #e9d6a8; padding: 6px 12px; border: 1px solid rgba(201, 162, 39, 0.5);
+      border-radius: 999px; background: rgba(0,0,0,0.25); cursor: pointer; user-select: none;
+    }
+    #listenStatus:hover { border-color: var(--gold); background: rgba(0,0,0,0.4); }
+    #listenStatus.paused { opacity: 0.75; }
+    #listenStatus.err { color: #ff9b8a; }
+    #listenStatus.warn { color: var(--gold-light); }
+    .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: #6b5a48; flex: none;
+      border: 1px solid rgba(0,0,0,0.4); }
+    .dot.on { background: #6fe08a; box-shadow: 0 0 8px #6fe08a; }
+    .dot.warn { background: var(--gold); }
     .dot.err { background: #ff4d4d; }
-    #listenStatus { display: flex; align-items: center; gap: 2px; font-size: 13px; }
-    #listenStatus.err { color: #ff8080; }
-    #listenStatus.warn { color: #e0b452; }
-    .retry { margin-left: 8px; font-size: 12px; padding: 2px 8px; border-radius: 4px;
-      border: 1px solid #3a3a44; background: #232329; color: #ccc; cursor: pointer; }
-    #buffer { white-space: pre-wrap; min-height: 120px; width: 420px; font-size: 14px; line-height: 1.4; color: #bbb; }
-    #buffer .interim { color: #777; font-style: italic; }
-    #buffer.muted { opacity: 0.5; }
-    #muteBtn, #clearBtn, #pauseBtn { margin-left: 8px; font-size: 12px; padding: 2px 8px; border-radius: 4px;
-      border: 1px solid #3a3a44; background: #232329; color: #ccc; cursor: pointer; }
-    #muteBtn.active, #pauseBtn.active { border-color: #c9a227; background: #322a08; color: #ffd45e; }
-    #cuelog { max-height: 240px; overflow: auto; font-size: 13px; color: #aaa; width: 360px; }
-    label { font-size: 13px; color: #999; display: block; margin-top: 8px; }
-    input[type=range] { width: 200px; }
-    .mood { font-size: 20px; font-weight: 600; color: #7fd1ff; }
-    .hint { font-size: 12px; color: #666; }
-    #moodBtns { display: flex; flex-wrap: wrap; gap: 6px; max-width: 260px; margin-top: 6px; }
-    #moodBtns button {
-      font-size: 12px; padding: 4px 10px; border-radius: 999px; cursor: pointer;
-      border: 1px solid #3a3a44; background: #232329; color: #ccc;
+    .header-right { justify-self: end; display: flex; align-items: center; gap: 10px; }
+    .header-right .hint { color: #cdb684; }
+    kbd { font-family: var(--display); font-size: 11px; padding: 1px 6px; border-radius: 4px;
+      border: 1px solid currentColor; background: rgba(0,0,0,0.12); }
+
+    /* ---------- pages (parchment cards) ---------- */
+    main {
+      min-height: 0; display: grid; gap: 14px;
+      grid-template-columns: minmax(300px, 1fr) minmax(340px, 1.25fr) minmax(300px, 1fr);
     }
-    #moodBtns button.active { border-color: #c9a227; background: #322a08; color: #ffd45e; }
-    #moodBtns button:disabled { opacity: 0.35; cursor: not-allowed; }
-    #nowPlaying { font-size: 12px; color: #888; word-break: break-all; }
-    #uploadForm { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-width: 260px; }
-    #uploadForm select, #uploadForm input[type=file], #newMoodForm input { font-size: 13px; color: #ccc; }
-    #uploadForm select, #newMoodForm input { background: #232329; border: 1px solid #3a3a44; border-radius: 4px; padding: 4px; }
-    #uploadForm button, #newMoodForm button { align-self: flex-start; font-size: 12px; padding: 4px 10px; border-radius: 4px;
-      border: 1px solid #3a3a44; background: #232329; color: #ccc; cursor: pointer; }
-    #uploadForm button:disabled, #newMoodForm button:disabled { opacity: 0.5; cursor: progress; }
-    #newMoodForm { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; max-width: 260px; }
-    #uploadStatus, #newMoodStatus { font-size: 12px; color: #888; min-height: 16px; word-break: break-word; }
-    #uploadStatus.err, #newMoodStatus.err { color: #ff8080; }
-    #uploadStatus.ok, #newMoodStatus.ok { color: #3ddc84; }
-    #campaignRow { display: flex; gap: 6px; max-width: 260px; }
+    .page {
+      position: relative; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 16px 18px;
+      background:
+        radial-gradient(ellipse at 20% 10%, rgba(255,255,255,0.45), transparent 55%),
+        radial-gradient(ellipse at 85% 90%, rgba(150, 100, 40, 0.18), transparent 60%),
+        linear-gradient(var(--parchment), var(--parchment-dark));
+      border-radius: 6px; border: 1px solid #a8864f;
+      box-shadow: inset 0 0 40px rgba(120, 80, 30, 0.35), 0 8px 24px rgba(0,0,0,0.5);
+    }
+    .page::before {
+      content: ""; position: absolute; inset: 6px; border: 2px double rgba(139, 26, 26, 0.45);
+      border-radius: 4px; pointer-events: none;
+    }
+    .page-title {
+      margin: 0; font-family: var(--display); font-weight: 700; font-size: 17px; letter-spacing: 2px;
+      text-transform: uppercase; color: var(--crimson); text-align: center; flex: none;
+    }
+    .page-title::after {
+      content: "❧ ✦ ☙"; display: block; font-size: 12px; letter-spacing: 6px; color: var(--gold);
+      text-shadow: 0 1px 0 rgba(0,0,0,0.25); margin-top: 1px;
+    }
+    .section { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+    .section + .section { border-top: 1px solid rgba(139, 90, 43, 0.35); padding-top: 9px; }
+    .section.grow { flex: 1; }
+    .section-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex: none;
+      font-family: var(--display); font-weight: 700; font-size: 12.5px; letter-spacing: 1.5px;
+      text-transform: uppercase; color: var(--ink-soft);
+    }
+    .section-head .tools { display: flex; gap: 6px; flex: none; }
+    .section-head button { white-space: nowrap; }
+    .hint { font-size: 12.5px; color: var(--ink-faint); font-style: italic; font-family: var(--body);
+      letter-spacing: 0; text-transform: none; font-weight: 400; }
+    label { font-size: 13px; color: var(--ink-soft); display: block; }
+
+    /* ---------- controls ---------- */
+    button, select, input[type=text], input[type=file], textarea { font-family: var(--body); font-size: 14px; color: var(--ink); }
+    .btn, #uploadForm button, #newMoodForm button, #keywordAddBtn, #keywordList button, #campaignRow button,
+    #campaignForm button, #keywordForm button, #clearBtn, #pauseBtn {
+      font-family: var(--display); font-weight: 500; font-size: 12px; letter-spacing: 0.5px;
+      padding: 4px 11px; border-radius: 4px; cursor: pointer; color: var(--ink);
+      border: 1px solid #8a6a3c; background: linear-gradient(#fbf0d6, #e7cf9c);
+      box-shadow: 0 1px 0 rgba(255,255,255,0.6) inset, 0 1px 2px rgba(0,0,0,0.25);
+    }
+    button:hover:not(:disabled) { filter: brightness(1.05); }
+    button:disabled { opacity: 0.5; cursor: progress; }
+    .btn.primary, #uploadBtn, #newMoodBtn, #campaignBtn, #keywordBtn {
+      color: #fbe9b7; border-color: var(--crimson-dark); background: linear-gradient(#a52323, var(--crimson-dark));
+      box-shadow: 0 1px 0 rgba(255,255,255,0.2) inset, 0 1px 3px rgba(0,0,0,0.35);
+    }
+    #pauseBtn.active {
+      border-color: var(--crimson-dark); color: #fbe9b7; background: linear-gradient(#a52323, var(--crimson-dark));
+    }
+    select, input[type=text], textarea {
+      background: rgba(255, 250, 235, 0.75); border: 1px solid #a8864f; border-radius: 4px; padding: 4px 6px;
+    }
+    input[type=file] { font-size: 12.5px; max-width: 100%; }
+    input[type=file]::file-selector-button {
+      font-family: var(--display); font-size: 11.5px; padding: 3px 9px; margin-right: 8px; border-radius: 4px;
+      border: 1px solid #8a6a3c; background: linear-gradient(#fbf0d6, #e7cf9c); color: var(--ink); cursor: pointer;
+    }
+    input[type=range] { width: 100%; accent-color: var(--crimson); margin: 2px 0 0; }
+    .err { color: var(--err) !important; }
+    .ok { color: var(--ok) !important; }
+
+    /* ---------- left: the bard's stage ---------- */
+    #flashback {
+      flex: none; width: 100%; padding: 16px 12px; border-radius: 10px; cursor: pointer;
+      font-family: var(--fancy); font-size: 26px; letter-spacing: 3px; color: #fff2c4;
+      border: 3px solid var(--gold);
+      background: radial-gradient(ellipse at 50% 30%, #c0392b, var(--crimson) 55%, var(--crimson-dark));
+      box-shadow: 0 0 0 2px var(--crimson-dark), 0 6px 14px rgba(0,0,0,0.4), inset 0 2px 8px rgba(255,220,150,0.35);
+      text-shadow: 0 2px 2px rgba(0,0,0,0.5);
+    }
+    #flashback .hint { display: block; font-size: 13px; color: #f3d9a0; letter-spacing: 2px; margin-top: 2px; }
+    #flashback:disabled { opacity: 0.6; cursor: progress; }
+    #flashback:active { transform: scale(0.98); }
+    #flashback.failed { border-color: #ff6b5b; background: radial-gradient(ellipse at 50% 30%, #6b2020, #3a1010); color: #ffb0a0; }
+    #cueError { display: none; flex: none; padding: 6px 10px; border-radius: 4px; font-size: 13px; word-break: break-word;
+      border: 1px solid var(--err); background: rgba(161, 29, 29, 0.12); color: var(--err); }
+    #cueError.show { display: block; }
+    .mood-banner { text-align: center; flex: none; }
+    .mood-banner .label { font-family: var(--display); font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: var(--ink-faint); }
+    .mood { display: block; font-family: var(--fancy); font-size: 24px; color: var(--crimson); text-transform: capitalize; line-height: 1.1; }
+    #nowPlaying { display: block; font-size: 13px; font-style: italic; color: var(--ink-soft); white-space: nowrap;
+      overflow: hidden; text-overflow: ellipsis; }
+    #moodBtns { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(2, 1fr);
+      grid-auto-rows: minmax(30px, 54px); gap: 8px; overflow: auto; align-content: start; }
+    #moodBtns button {
+      font-family: var(--display); font-size: 14px; letter-spacing: 1px; padding: 4px 10px; border-radius: 6px; cursor: pointer;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+      text-transform: capitalize; color: var(--ink); border: 1px solid #8a6a3c;
+      background: linear-gradient(#fbf0d6, #e7cf9c);
+    }
+    #moodBtns button.active { color: #fff2c4; border-color: var(--gold); background: linear-gradient(#a52323, var(--crimson-dark));
+      box-shadow: 0 0 0 1px var(--crimson-dark), 0 0 8px rgba(201,162,39,0.6); }
+    #moodBtns button:disabled { opacity: 0.4; cursor: not-allowed; }
+    .slider-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; flex: none; }
+    .stat-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; color: var(--ink-soft); flex: none; }
+    #latency { font-family: var(--display); font-size: 11.5px; color: var(--ink); }
+
+    /* ---------- middle: scroll & chronicle ---------- */
+    .scroll-box {
+      flex: 1; min-height: 60px; overflow: auto; padding: 10px 12px; border-radius: 4px;
+      background: rgba(255, 250, 235, 0.55); border: 1px solid rgba(139, 90, 43, 0.4);
+      box-shadow: inset 0 1px 6px rgba(120, 80, 30, 0.25);
+    }
+    #buffer { white-space: pre-wrap; font-size: 16px; line-height: 1.5; color: var(--ink); }
+    #buffer:empty::before { content: "The table is quiet… speak, and your words will gather here."; color: var(--ink-faint); font-style: italic; }
+    #buffer .interim { color: var(--ink-faint); font-style: italic; }
+    #cuelog { font-size: 13.5px; color: var(--ink-soft); }
+    #cuelog:empty::before { content: "No cues yet. Press Flashback to begin the tale."; color: var(--ink-faint); font-style: italic; }
+    #cuelog div { padding: 3px 0 3px 18px; border-bottom: 1px dotted rgba(139, 90, 43, 0.35); position: relative; }
+    #cuelog div::before { content: "✦"; position: absolute; left: 2px; color: var(--crimson); font-size: 11px; top: 5px; }
+    #cuelog div:first-child { color: var(--ink); font-weight: 600; }
+
+    /* ---------- right: grimoire ---------- */
+    #campaignRow { display: flex; gap: 6px; }
     #campaignRow select { flex: 1; min-width: 0; }
-    #campaignStatus, #campaignModalStatus { font-size: 12px; color: #888; min-height: 16px; word-break: break-word; }
-    #campaignStatus.err, #campaignModalStatus.err { color: #ff8080; }
-    #campaignStatus.ok, #campaignModalStatus.ok { color: #3ddc84; }
-    #campaignModal { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex;
-      align-items: center; justify-content: center; z-index: 100; }
-    #campaignModal[hidden] { display: none; }
-    #campaignForm { display: flex; flex-direction: column; gap: 8px; width: min(520px, 90vw);
-      background: #1b1b1b; border: 1px solid #444; border-radius: 8px; padding: 16px; }
-    #campaignForm h2 { margin: 0; font-size: 16px; }
-    #campaignText { resize: vertical; font: inherit; }
-    #keywordRow { margin-top: 8px; max-width: 260px; }
-    #keywordAddBtn, #keywordList button, #keywordCancel, #keywordBtn { font-size: 12px; padding: 4px 10px; border-radius: 4px;
-      border: 1px solid #3a3a44; background: #232329; color: #ccc; cursor: pointer; }
-    #keywordList div { font-size: 12px; color: #bbb; margin-top: 4px; display: flex; gap: 6px; align-items: center; }
-    #keywordList button { padding: 0 6px; }
-    #keywordModal { position: fixed; inset: 0; background: rgba(0,0,0,0.7); display: flex;
-      align-items: center; justify-content: center; z-index: 100; }
-    #keywordModal[hidden] { display: none; }
-    #keywordForm { display: flex; flex-direction: column; gap: 8px; width: min(520px, 90vw);
-      background: #1b1b1b; border: 1px solid #444; border-radius: 8px; padding: 16px; }
-    #keywordForm h2 { margin: 0; font-size: 16px; }
-    #keywordMoods { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: #ccc; }
-    #keywordMoods label { margin: 0; color: #ccc; display: flex; gap: 4px; align-items: center; }
-    #keywordTracks { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: #ccc; }
-    #keywordTracks div { display: flex; gap: 6px; align-items: center; background: #232329; border: 1px solid #3a3a44;
-      border-radius: 4px; padding: 3px 6px; cursor: grab; }
+    #campaignRow button { font-size: 14px; padding: 2px 10px; }
+    #campaignStatus, #campaignModalStatus, #uploadStatus, #newMoodStatus, #keywordStatus {
+      font-size: 12.5px; color: var(--ink-faint); min-height: 16px; word-break: break-word; font-style: italic;
+    }
+    #keywordRow { display: flex; flex-direction: column; gap: 6px; min-height: 0; flex: 1; }
+    #keywordList { flex: 1; min-height: 40px; overflow: auto; padding: 4px 8px; border-radius: 4px;
+      background: rgba(255, 250, 235, 0.45); border: 1px solid rgba(139, 90, 43, 0.35); }
+    #keywordList:empty::before { content: "No keywords inscribed yet."; font-size: 12.5px; color: var(--ink-faint); font-style: italic; }
+    #keywordList div { font-size: 13px; color: var(--ink); padding: 3px 0; display: flex; gap: 6px; align-items: center;
+      border-bottom: 1px dotted rgba(139, 90, 43, 0.3); }
+    #keywordList div:last-child { border-bottom: 0; }
+    #keywordList button { padding: 0 7px; font-size: 12px; margin-left: auto; }
+    #keywordList button + button { margin-left: 0; }
+    #uploadForm { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+    #uploadForm input[type=file], #uploadStatus { grid-column: 1 / -1; }
+    #uploadForm select { min-width: 0; }
+    #newMoodForm { display: grid; grid-template-columns: 1fr auto; gap: 6px; }
+    #newMoodForm input { min-width: 0; }
+    #newMoodStatus { grid-column: 1 / -1; }
+
+    /* ---------- modals ---------- */
+    #campaignModal, #keywordModal { position: fixed; inset: 0; background: rgba(20, 10, 4, 0.75); display: flex;
+      align-items: center; justify-content: center; z-index: 100; backdrop-filter: blur(2px); }
+    #campaignModal[hidden], #keywordModal[hidden] { display: none; }
+    #campaignForm, #keywordForm {
+      position: relative; display: flex; flex-direction: column; gap: 8px; width: min(560px, 92vw); max-height: 92vh;
+      overflow: auto; padding: 22px 24px;
+      background: radial-gradient(ellipse at 20% 10%, rgba(255,255,255,0.45), transparent 55%), linear-gradient(var(--parchment), var(--parchment-dark));
+      border: 1px solid #a8864f; border-radius: 6px; box-shadow: inset 0 0 40px rgba(120,80,30,0.35), 0 12px 40px rgba(0,0,0,0.6);
+      outline: 2px double rgba(139, 26, 26, 0.5); outline-offset: -8px;
+    }
+    #campaignForm h2, #keywordForm h2 { margin: 0 0 4px; font-family: var(--display); font-size: 18px; letter-spacing: 2px;
+      text-transform: uppercase; color: var(--crimson); text-align: center; }
+    #campaignText { resize: vertical; font: inherit; font-size: 15px; }
+    .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
+    #keywordMoods { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; }
+    #keywordMoods label { margin: 0; color: var(--ink); display: flex; gap: 4px; align-items: center; text-transform: capitalize; font-size: 14px; }
+    #keywordMoods input { accent-color: var(--crimson); }
+    #keywordTracks { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
+    #keywordTracks div { display: flex; gap: 6px; align-items: center; background: rgba(255, 250, 235, 0.7);
+      border: 1px solid #a8864f; border-radius: 4px; padding: 3px 8px; cursor: grab; }
     #keywordTracks div.dragging { opacity: 0.4; }
-    #keywordTracks div.over { border-color: #3ddc84; }
+    #keywordTracks div.over { border-color: var(--crimson); box-shadow: 0 0 0 1px var(--crimson); }
     #keywordTracks span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    #keywordTracks button { font-size: 12px; padding: 0 6px; border: 1px solid #3a3a44; background: #1b1b1b;
-      color: #ccc; border-radius: 4px; cursor: pointer; }
-    #keywordStatus { font-size: 12px; color: #888; min-height: 16px; }
-    #keywordStatus.err { color: #ff8080; }
-    #campaignBtn:disabled { opacity: 0.5; cursor: progress; }
+    #keywordTracks b { color: var(--crimson); font-family: var(--display); font-size: 12px; }
+    #keywordTracks button { font-size: 12px; padding: 0 6px; border: 1px solid #8a6a3c; background: #f4e4c1;
+      color: var(--ink); border-radius: 4px; cursor: pointer; }
+
+    /* Narrow windows: stack the pages and allow scrolling as a fallback. */
+    @media (max-width: 960px) {
+      body { overflow: auto; }
+      .app { height: auto; min-height: 100vh; }
+      main { grid-template-columns: 1fr; }
+      .page { max-height: none; }
+      .scroll-box, #keywordList { min-height: 140px; max-height: 260px; }
+      header { grid-template-columns: 1fr; justify-items: center; }
+      h1, #listenStatus, .header-right { grid-column: 1; justify-self: center; }
+    }
+    @media (max-height: 760px) and (min-width: 961px) {
+      body { font-size: 14px; }
+      .app { gap: 8px; padding: 8px 14px 10px; }
+      h1 { font-size: 23px; }
+      .tagline { display: none; }
+      .page { padding: 12px 14px; gap: 7px; }
+      .page-title::after { display: none; }
+      #flashback { padding: 10px; font-size: 22px; }
+      .section + .section { padding-top: 6px; }
+    }
   </style>
 </head>
 <body>
-  <h1>DM SOUNDSCAPE</h1>
-  <div class="row">
-    <div>
+<div class="app">
+  <header>
+    <div id="listenStatus" role="button" tabindex="0" title="Click to pause/resume speech recognition"><span id="listenDot" class="dot"></span><span id="listenState">listening off</span></div>
+    <h1><span class="flourish">⚜</span>DM Soundscape<span class="flourish">⚜</span>
+      <span class="tagline">~ a tome of sound for the Dungeon Master ~</span></h1>
+    <div class="header-right"><span class="hint">Press <kbd>Space</kbd> to cast Flashback</span></div>
+  </header>
+
+  <main>
+    <!-- ===== Left page: the Bard's Stage (playback) ===== -->
+    <section class="page" aria-label="Music">
+      <h2 class="page-title">The Bard's Stage</h2>
       <button id="flashback">FLASHBACK <span class="hint">(SPACE)</span></button>
       <div id="cueError" role="alert"></div>
-      <div class="panel">
-        <div id="listenStatus"><span id="listenDot" class="dot"></span><span id="listenState">listening off</span></div>
-        <label>Window: <span id="windowVal">8</span>s</label>
-        <input id="window" type="range" min="5" max="15" step="1" value="8" />
-        <label>Volume</label>
-        <input id="volume" type="range" min="0" max="1" step="0.05" value="0.8" />
-        <label>Mood: <span id="mood" class="mood">—</span></label>
+
+      <div class="mood-banner">
+        <span class="label">Current mood</span>
+        <span id="mood" class="mood">—</span>
+        <span id="nowPlaying" title="Now playing">—</span>
+      </div>
+
+      <div class="section grow">
+        <div class="section-head">Moods <span class="hint">click to override</span></div>
         <div id="moodBtns"></div>
-        <label>Now playing: <span id="nowPlaying">—</span></label>
-        <button id="pauseBtn" type="button">Pause music</button>
-        <label>Latency: <span id="latency">—</span></label>
-        <label>Add your own track</label>
-        <form id="uploadForm">
-          <input id="uploadFile" type="file" accept=".mp3,.ogg,.wav,.m4a,.flac,.opus,audio/*" required />
-          <select id="uploadMood" aria-label="Mood folder"></select>
-          <button id="uploadBtn" type="submit">Upload to mood</button>
-          <div id="uploadStatus" role="status"></div>
-        </form>
-        <label>Campaign</label>
+      </div>
+
+      <div class="section">
+        <div class="slider-grid">
+          <div>
+            <label for="volume">Volume</label>
+            <input id="volume" type="range" min="0" max="1" step="0.05" value="0.8" />
+          </div>
+          <div>
+            <label for="window">Listen window: <span id="windowVal">8</span>s</label>
+            <input id="window" type="range" min="5" max="15" step="1" value="8" />
+          </div>
+        </div>
+        <div class="stat-line">
+          <button id="pauseBtn" type="button">Pause music</button>
+          <span>Latency: <span id="latency">—</span></span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== Middle page: the Scroll & Chronicle ===== -->
+    <section class="page" aria-label="Transcript and cue log">
+      <h2 class="page-title">The Scribe's Scroll</h2>
+      <div class="section grow">
+        <div class="section-head">
+          <span>Rolling buffer <span class="hint">what a tap sends</span></span>
+          <span class="tools"><button id="clearBtn" type="button">Clear buffer</button></span>
+        </div>
+        <div id="buffer" class="scroll-box"></div>
+      </div>
+      <div class="section grow">
+        <div class="section-head">Chronicle of cues <span class="hint">newest first</span></div>
+        <div id="cuelog" class="scroll-box"></div>
+      </div>
+    </section>
+
+    <!-- ===== Right page: the Grimoire (campaign, keywords, library) ===== -->
+    <section class="page" aria-label="Campaign and library">
+      <h2 class="page-title">The Grimoire</h2>
+
+      <div class="section">
+        <div class="section-head">Campaign</div>
         <div id="campaignRow">
           <select id="campaignSelect" aria-label="Active campaign"></select>
           <button id="campaignAddBtn" type="button" aria-label="Add campaign" title="Add campaign">+</button>
           <button id="campaignEditBtn" type="button" aria-label="Edit campaign" title="Edit campaign text">✎</button>
         </div>
         <div id="campaignStatus" role="status"></div>
-        <label>Create a mood folder</label>
+      </div>
+
+      <div class="section grow">
+        <div class="section-head">Keywords <span class="hint">spoken triggers</span></div>
         <div id="keywordRow">
-          <button id="keywordAddBtn" type="button">+ Keyword</button>
           <div id="keywordList"></div>
+          <button id="keywordAddBtn" type="button">+ Keyword</button>
         </div>
+      </div>
+
+      <div class="section">
+        <div class="section-head">Add your own track</div>
+        <form id="uploadForm">
+          <input id="uploadFile" type="file" accept=".mp3,.ogg,.wav,.m4a,.flac,.opus,audio/*" required />
+          <select id="uploadMood" aria-label="Mood folder"></select>
+          <button id="uploadBtn" type="submit">Upload to mood</button>
+          <div id="uploadStatus" role="status"></div>
+        </form>
+      </div>
+
+      <div class="section">
+        <div class="section-head">Create a mood folder</div>
         <form id="newMoodForm">
           <input id="newMoodName" type="text" maxlength="32" placeholder="e.g. rainy village" required />
           <button id="newMoodBtn" type="submit">Create mood</button>
           <div id="newMoodStatus" role="status"></div>
         </form>
       </div>
-    </div>
-    <div>
-      <label>Rolling buffer (what a tap sends)<button id="muteBtn" type="button">Mute buffer</button><button id="clearBtn" type="button">Clear buffer</button></label>
-      <div id="buffer" class="panel"></div>
-    </div>
-    <div>
-      <label>Cue log</label>
-      <div id="cuelog" class="panel"></div>
-    </div>
-  </div>
+    </section>
+  </main>
+</div>
 
 <div id="campaignModal" role="dialog" aria-modal="true" aria-labelledby="campaignModalTitle" hidden>
   <form id="campaignForm">
@@ -155,8 +377,10 @@
     <textarea id="campaignText" rows="12" placeholder="Setting, factions, NPCs, tone…" required></textarea>
     <div id="campaignCount" class="hint">0 / 4000</div>
     <div id="campaignModalStatus" role="status"></div>
-    <button id="campaignBtn" type="submit">Add campaign</button>
-    <button id="campaignCancel" type="button">Cancel</button>
+    <div class="modal-actions">
+      <button id="campaignCancel" type="button">Cancel</button>
+      <button id="campaignBtn" type="submit">Add campaign</button>
+    </div>
   </form>
 </div>
 
@@ -170,8 +394,10 @@
     <div id="keywordTracks"></div>
     <input id="keywordFiles" type="file" multiple accept=".mp3,.ogg,.wav,.m4a,.flac,.opus,audio/*" />
     <div id="keywordStatus" role="status"></div>
-    <button id="keywordBtn" type="submit">Create keyword</button>
-    <button id="keywordCancel" type="button">Cancel</button>
+    <div class="modal-actions">
+      <button id="keywordCancel" type="button">Cancel</button>
+      <button id="keywordBtn" type="submit">Create keyword</button>
+    </div>
   </form>
 </div>
 
@@ -181,7 +407,7 @@ let buffer = [];          // [{t: ms, text}]
 let interim = "";
 let recognition = null;
 let listening = false;
-let muted = false;           // while true, recognized speech is not added to the buffer
+let userPaused = false;      // true while the user has stopped speech recognition via the status button
 let stoppedByUs = false;     // true after a fatal error so onend doesn't auto-restart
 let restartAttempts = 0;
 let retryTimer = null;
@@ -204,7 +430,7 @@ function startListening() {
     interim = "";
     for (let i = e.resultIndex; i < e.results.length; i++) {
       const text = e.results[i][0].transcript.trim();
-      if (!text || muted) continue;
+      if (!text || userPaused) continue;
       if (e.results[i].isFinal) {
         buffer.push({ t: Date.now(), text });
       } else {
@@ -224,8 +450,10 @@ function startListening() {
   };
   recognition.onend = () => {
     setListening(false);
-    if (listening) {
-      try { recognition.start(); } catch (_) { setTimeout(() => recognition.start(), 500); }
+    if (listening && !userPaused) {
+      try { recognition.start(); } catch (_) {
+        setTimeout(() => { if (listening && !userPaused) recognition.start(); }, 500);
+      }
     }
   };
 
@@ -238,18 +466,7 @@ function pruneBuffer() {
   while (buffer.length && buffer[0].t < cutoff) buffer.shift();
 }
 
-function toggleMute() {
-  muted = !muted;
-  if (muted) interim = "";
-  $("muteBtn").textContent = muted ? "Unmute buffer" : "Mute buffer";
-  $("muteBtn").classList.toggle("active", muted);
-  $("buffer").classList.toggle("muted", muted);
-  renderBuffer();
-}
-
-$("muteBtn").addEventListener("click", toggleMute);
-
-// Works at any time, muted or listening. Late final results after this point are new speech.
+// Works at any time, paused or listening. Late final results after this point are new speech.
 function clearBuffer() {
   buffer = [];
   interim = "";
@@ -260,8 +477,30 @@ $("clearBtn").addEventListener("click", clearBuffer);
 
 function setListening(on) {
   $("listenDot").classList.toggle("on", on);
-  $("listenState").textContent = on ? "listening" : "listening off";
+  $("listenStatus").classList.toggle("paused", userPaused);
+  $("listenState").textContent = on ? "listening" : (userPaused ? "paused (click to resume)" : "listening off");
 }
+
+function toggleListening() {
+  if (listening && !userPaused) {
+    userPaused = true;
+    listening = false;
+    interim = "";
+    if (recognition) { try { recognition.abort(); } catch (_) {} }
+    setListening(false);
+    renderBuffer();
+  } else {
+    userPaused = false;
+    if (!recognition) { startListening(); return; }
+    listening = true;
+    try { recognition.start(); } catch (err) { console.error(err); }
+  }
+}
+
+$("listenStatus").addEventListener("click", toggleListening);
+$("listenStatus").addEventListener("keydown", e => {
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleListening(); }
+});
 
 function windowText() {
   pruneBuffer();
