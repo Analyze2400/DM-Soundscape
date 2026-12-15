@@ -1009,11 +1009,31 @@ class ItemRequest(BaseModel):
     shopkeep_id: str | None = None
     history_id: str | None = None
     class_id: str | None = None
+    rarity_weights: dict[str, float] | None = None  # relative odds per rarity; None = model's choice
+
+
+def roll_rarities(weights: dict[str, float] | None, count: int) -> list[str] | None:
+    """One rarity per item, drawn from the DM's relative weights."""
+    if weights is None:
+        return None
+    clean = {}
+    for name, w in weights.items():
+        name = " ".join(str(name).lower().split())
+        if name not in RARITIES:
+            raise HTTPException(400, f"unknown rarity '{name}'")
+        if not isinstance(w, (int, float)) or not math.isfinite(w) or w < 0:
+            raise HTTPException(400, f"rarity weight for '{name}' must be a non-negative number")
+        if w > 0:
+            clean[name] = float(w)
+    if not clean:
+        raise HTTPException(400, "enable at least one rarity with a rate above 0")
+    rolled = random.choices(list(clean), weights=list(clean.values()), k=count)
+    return sorted(rolled, key=RARITIES.index)
 
 
 MODE_BRIEFS = {
     "shop": "Items stocked for sale in a shop. Mostly practical gear, consumables and common/uncommon magic "
-            "items unless the context suggests a rarer stock. Give each a fair asking price in gp.",
+            "items unless the context or the required rarities say otherwise. Give each a fair asking price in gp.",
     "dungeon": "Loot discovered in a dungeon: treasure, relics, and gear left behind by former inhabitants. "
                "Items may be ancient, damaged, strange or cursed, and should hint at the place's past. "
                "Give an estimated value in gp.",
@@ -1031,7 +1051,7 @@ def find_entry(data: dict, kind: str, eid: str | None) -> dict | None:
     return entry
 
 
-def item_prompt(req: ItemRequest, data: dict) -> tuple[str, dict]:
+def item_prompt(req: ItemRequest, data: dict, rarities: list[str] | None) -> tuple[str, dict]:
     region = find_entry(data, "regions", req.region_id)
     parts = [f"Generate exactly {req.count} D&D 5e item(s).", f"Context: {MODE_BRIEFS[req.mode]}"]
     used = {"region": region["name"] if region else None}
@@ -1049,6 +1069,9 @@ def item_prompt(req: ItemRequest, data: dict) -> tuple[str, dict]:
     if region:
         parts.append(f"Region: {region['name']}. {region['notes'] or ''}".strip() +
                      " Items should feel native to this region (materials, culture, style, local dangers).")
+    if rarities:
+        parts.append("Required rarities, in this order (item power must match its D&D 5e rarity): " +
+                     ", ".join(f"item {i + 1}: {r}" for i, r in enumerate(rarities)) + ".")
     parts.append('Return JSON only: {"items": [{"name": str, "type": str, "rarity": one of ' +
                  ", ".join(RARITIES) + ', "attunement": bool, "value_gp": number, '
                  '"description": str (2-4 sentences: look, effect/mechanics, a hook)}]}')
@@ -1066,7 +1089,7 @@ def item_system_prompt() -> str:
             "Campaign context:\n" + campaign)
 
 
-def parse_items(content: str, count: int) -> list[dict]:
+def parse_items(content: str, count: int, rarities: list[str] | None = None) -> list[dict]:
     text = (content or "").strip()
     start, end = text.find("{"), text.rfind("}")
     if start == -1 or end <= start:
@@ -1084,7 +1107,7 @@ def parse_items(content: str, count: int) -> list[dict]:
         items.append({
             "name": str(it["name"]).strip()[:100],
             "type": str(it.get("type", "")).strip()[:60],
-            "rarity": rarity if rarity in RARITIES else "common",
+            "rarity": rarities[len(items)] if rarities else rarity if rarity in RARITIES else "common",
             "attunement": bool(it.get("attunement")),
             "value_gp": value if isinstance(value, (int, float)) and value >= 0 else None,
             "description": str(it.get("description", "")).strip()[:1200],
@@ -1100,7 +1123,8 @@ async def generate_items(req: ItemRequest):
         raise HTTPException(400, "mode must be shop, dungeon or reward")
     if not 1 <= req.count <= MAX_ITEMS_PER_REQUEST:
         raise HTTPException(400, f"count must be 1-{MAX_ITEMS_PER_REQUEST}")
-    user_content, used = item_prompt(req, load_forge())
+    rarities = roll_rarities(req.rarity_weights, req.count)
+    user_content, used = item_prompt(req, load_forge(), rarities)
     t0 = time.perf_counter()
     try:
         resp = await litellm.acompletion(
@@ -1115,7 +1139,7 @@ async def generate_items(req: ItemRequest):
             drop_params=True,
             timeout=ITEM_LLM_TIMEOUT_S,
         )
-        items = parse_items(resp.choices[0].message.content, req.count)
+        items = parse_items(resp.choices[0].message.content, req.count, rarities)
     except Exception as e:
         error = f"{type(e).__name__}: {e}"[:300]
         log_failure("items", error, user_content)

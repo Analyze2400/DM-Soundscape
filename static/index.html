@@ -267,6 +267,16 @@
     #forgeCount { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; }
     #forgeCount button { padding: 4px 0; }
     #forgeCount button.active { color: #fff2c4; border-color: var(--gold); background: linear-gradient(#a52323, var(--crimson-dark)); }
+    #forgeRarities { display: grid; grid-template-columns: auto 1fr 58px 42px; gap: 4px 10px; align-items: center; }
+    #forgeRarities label { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 14px; color: var(--ink);
+      text-transform: capitalize; white-space: nowrap; cursor: pointer; }
+    #forgeRarities label .swatch { width: 10px; height: 10px; border-radius: 2px; background: var(--rarity); flex: none; }
+    #forgeRarities input[type=checkbox] { accent-color: var(--crimson); margin: 0; }
+    #forgeRarities input[type=range] { margin: 0; accent-color: var(--rarity); }
+    #forgeRarities input[type=number] { width: 100%; font-family: var(--body); font-size: 13px; padding: 2px 4px;
+      background: rgba(255, 250, 235, 0.75); border: 1px solid #a8864f; border-radius: 4px; color: var(--ink); }
+    #forgeRarities input:disabled { opacity: 0.4; }
+    #forgeRarities .pct { font-size: 12.5px; color: var(--ink-faint); text-align: right; font-family: var(--display); }
     #forgeBtn {
       padding: 12px; border-radius: 8px; cursor: pointer; font-family: var(--fancy); font-size: 20px; letter-spacing: 2px;
       color: #fff2c4; border: 2px solid var(--gold); text-shadow: 0 2px 2px rgba(0,0,0,0.5);
@@ -484,6 +494,11 @@
       <div class="section">
         <div class="section-head">How many items</div>
         <div id="forgeCount" role="radiogroup" aria-label="Number of items"></div>
+      </div>
+
+      <div class="section">
+        <div class="section-head">Rarity <span class="hint">check to allow · set relative rate</span></div>
+        <div id="forgeRarities"></div>
       </div>
 
       <button id="forgeBtn" type="button">Forge item</button>
@@ -1484,7 +1499,8 @@ function renderItem(item, mode, context) {
 }
 
 $("forgeBtn").addEventListener("click", async () => {
-  const body = { mode: forgeMode, count: forgeCount, region_id: $("forgeRegion").value || null };
+  const body = { mode: forgeMode, count: forgeCount, region_id: $("forgeRegion").value || null,
+    rarity_weights: rarityWeights() };
   if (forgeMode === "shop") body.shopkeep_id = $("forgeShopkeep").value || null;
   if (forgeMode === "dungeon") body.history_id = $("forgeHistory").value || null;
   if (forgeMode === "reward") body.class_id = $("forgeClass").value || null;
@@ -1499,8 +1515,87 @@ $("forgeBtn").addEventListener("click", async () => {
     setForgeStatus(err.message, "err");
   } finally {
     $("forgeBtn").disabled = false;
+    updateRarityOdds();
   }
 });
+const RARITIES = ["common", "uncommon", "rare", "very rare", "legendary", "artifact"];
+const RARITY_DEFAULTS = {
+  common: [true, 40], uncommon: [true, 30], rare: [true, 18], "very rare": [true, 8], legendary: [true, 3], artifact: [false, 1],
+};
+const rarityKey = r => r.replace(" ", "-");
+let rarityState = (() => {
+  const state = Object.fromEntries(RARITIES.map(r => [r, { on: RARITY_DEFAULTS[r][0], rate: RARITY_DEFAULTS[r][1] }]));
+  try {
+    const saved = JSON.parse(localStorage.getItem("forgeRarities") || "{}");
+    RARITIES.forEach(r => {
+      if (saved[r] && typeof saved[r].on === "boolean" && Number.isFinite(saved[r].rate)) state[r] = saved[r];
+    });
+  } catch (_) {}
+  return state;
+})();
+
+function rarityWeights() {
+  return Object.fromEntries(RARITIES.filter(r => rarityState[r].on).map(r => [r, rarityState[r].rate]));
+}
+
+function updateRarityOdds() {
+  const total = Object.values(rarityWeights()).reduce((a, b) => a + b, 0);
+  RARITIES.forEach(r => {
+    const s = rarityState[r];
+    document.querySelectorAll(`#forgeRarities input[data-rate="${r}"]`).forEach(el => { el.disabled = !s.on; });
+    $("rarityPct-" + rarityKey(r)).textContent = s.on && total ? `${Math.round(100 * s.rate / total)}%` : "—";
+  });
+  $("forgeBtn").disabled = total <= 0;
+  if (total <= 0) setForgeStatus("Enable at least one rarity with a rate above 0.", "err");
+  else if ($("forgeStatus").textContent.startsWith("Enable at least")) setForgeStatus("");
+  localStorage.setItem("forgeRarities", JSON.stringify(rarityState));
+}
+
+function initRarities() {
+  const box = $("forgeRarities");
+  box.replaceChildren();
+  RARITIES.forEach(r => {
+    const cls = "r-" + rarityKey(r);
+    const label = document.createElement("label");
+    label.className = cls;
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.checked = rarityState[r].on;
+    const swatch = document.createElement("span");
+    swatch.className = "swatch";
+    label.append(check, swatch, r);
+    const range = document.createElement("input");
+    range.type = "range";
+    range.min = 0; range.max = 100; range.step = 1;
+    range.className = cls;
+    range.dataset.rate = r;
+    range.setAttribute("aria-label", r + " rate");
+    const num = document.createElement("input");
+    num.type = "number";
+    num.min = 0; num.max = 100; num.step = 1;
+    num.dataset.rate = r;
+    num.setAttribute("aria-label", r + " rate");
+    range.value = num.value = rarityState[r].rate;
+    const pct = document.createElement("span");
+    pct.className = "pct";
+    pct.id = "rarityPct-" + rarityKey(r);
+    pct.title = "Chance per item";
+    check.addEventListener("change", () => { rarityState[r].on = check.checked; updateRarityOdds(); });
+    range.addEventListener("input", () => { rarityState[r].rate = Number(range.value); num.value = range.value; updateRarityOdds(); });
+    num.addEventListener("input", () => {
+      if (num.value === "") return;
+      const v = Math.max(0, Math.min(100, Math.round(Number(num.value)) || 0));
+      rarityState[r].rate = v;
+      range.value = v;
+      updateRarityOdds();
+    });
+    num.addEventListener("change", () => { num.value = rarityState[r].rate; });
+    box.append(label, range, num, pct);
+  });
+  updateRarityOdds();
+}
+initRarities();
+
 $("forgeClear").addEventListener("click", () => { $("forgeResults").replaceChildren(); setForgeStatus(""); });
 
 startListening();

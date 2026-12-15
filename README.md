@@ -115,6 +115,10 @@ LLM, only when you press **Forge**. That button is the one LLM call that doesn't
 - **Class** (Reward): the 12 standard classes come with notes already written. You can edit them
   or add your own.
 - **How many items**: 1–10.
+- **Rarity**: tick the rarities you want, then set each one's relative rate with its slider or number
+  box (0–100). The resulting odds per item are shown on the right, and the settings are saved in the
+  browser. Each item's rarity is rolled on the server from these rates, and the model is told which
+  rarity every item must be.
 
 The prompt includes the selected campaign. Regions, shopkeeps, histories and classes are saved in
 `forge.json`. Set `ITEM_LLM_TIMEOUT_S` (default `60`) to bound the call. Failures go to `failures.log`.
@@ -149,7 +153,7 @@ to `cues.jsonl` (gitignored):
 | `GET /audio/...` | Static audio files |
 | `GET /forge` | Regions, shopkeeps, histories, classes |
 | `POST /forge/{kind}`, `PUT/DELETE /forge/{kind}/{id}` | Create, edit or delete one (`kind`: regions, shopkeeps, histories, classes) |
-| `POST /generate-items` | `{mode: shop\|dungeon\|reward, count, region_id?, shopkeep_id?, history_id?, class_id?}` → `{items, context}` |
+| `POST /generate-items` | `{mode: shop\|dungeon\|reward, count, region_id?, shopkeep_id?, history_id?, class_id?, rarity_weights?}` → `{items, context}` |
 
 ## Notes
 
