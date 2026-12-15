@@ -1152,6 +1152,7 @@ async def generate_items(req: ItemRequest):
 
 
 os.makedirs(KEYWORDS_DIR, exist_ok=True)
+os.makedirs(AUDIO_DIR, exist_ok=True)
 app.mount("/keyword-audio", StaticFiles(directory=KEYWORDS_DIR), name="keyword-audio")
 app.mount("/audio", StaticFiles(directory=AUDIO_DIR), name="audio")
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
