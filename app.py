@@ -856,6 +856,28 @@ def track_count(mood: str) -> int:
     return len(track_files(mood))
 
 
+@app.get("/moods/{mood}/tracks")
+async def get_mood_tracks(mood: str):
+    if mood not in list_moods():
+        raise HTTPException(404, "unknown mood")
+    return {"mood": mood, "tracks": track_files(mood)}
+
+
+@app.delete("/moods/{mood}/tracks/{filename}")
+async def delete_mood_track(mood: str, filename: str):
+    if mood not in list_moods():
+        raise HTTPException(404, "unknown mood")
+    # Only names that track_files() lists are accepted, so paths can't escape the folder.
+    if filename not in track_files(mood):
+        raise HTTPException(404, "unknown track")
+    try:
+        os.remove(os.path.join(AUDIO_DIR, mood, filename))
+    except FileNotFoundError:
+        raise HTTPException(404, "unknown track")
+    logger.info("removed audio/%s/%s", mood, filename)
+    return {"mood": mood, "deleted": filename, "track_count": track_count(mood)}
+
+
 def pick_track(mood: str) -> str | None:
     files = track_files(mood)
     return f"/audio/{mood}/{files[random.randrange(len(files))]}" if files else None

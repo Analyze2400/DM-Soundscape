@@ -17,12 +17,18 @@ FastAPI backend, vanilla JS frontend, no build step.
 
 ## Run
 
+Create a `.env` first (see [Configuration](#configuration)). The server starts on
+**http://localhost:8787**.
+
+### macOS
+
 ```bash
 ./run.sh
 ```
 
-`run.sh` creates `.venv` if needed, installs `requirements.txt`, and starts the server on
-**http://localhost:8787**.
+`run.sh` creates `.venv` if needed, installs `requirements.txt`, and starts the server.
+If it isn't executable, run `chmod +x run.sh` once. Python 3.10+ is available via
+`brew install python` or python.org.
 
 Or manually:
 
@@ -32,6 +38,33 @@ source .venv/bin/activate
 pip install -r requirements.txt
 python app.py
 ```
+
+### Windows
+
+`run.sh` is a bash script, so use PowerShell (or Command Prompt) instead. Install Python 3.10+
+from python.org and tick **Add python.exe to PATH**.
+
+PowerShell:
+
+```powershell
+py -3 -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python app.py
+```
+
+If activation is blocked, run `Set-ExecutionPolicy -Scope Process RemoteSigned` first.
+
+Command Prompt:
+
+```bat
+py -3 -m venv .venv
+.venv\Scripts\activate.bat
+pip install -r requirements.txt
+python app.py
+```
+
+Alternatively, run `./run.sh` from Git Bash or WSL.
 
 Open <http://localhost:8787> in Chrome and allow microphone access. Use `localhost` — the
 Web Speech API and `getUserMedia` require a secure context, so a plain network IP will not work.
@@ -77,7 +110,8 @@ curl -H "Authorization: Bearer $LITELLM_API_KEY" "$LITELLM_BASE_URL/v1/models"
   and plays the new track. Debounced to one cue per 2 s, and a cue
   already in flight blocks another.
 - **Mood buttons** — manual override, no LLM call.
-- **Pause music / Resume music** — fades the current track out over 1.5 s, then pauses it. Resume cancels a fade still in progress. Flashbacks while paused still update the mood and cue log, but the new track is cued silently and starts when you resume.
+- **Pause music / Resume music** — fades the current track out over 1.5 s, then pauses it. Resume cancels a fade still in progress. Pressing Flashback while paused resumes the music: the new mood's track fades in, or the current track resumes if the mood is unchanged.
+- **Edit moods (✎ next to Moods)** — lists the tracks in each mood folder; **×** removes a track (deletes the file from `audio/<mood>/`) after a confirmation.
 - **Volume slider**, **now-playing** display, **cue log**, and a latency readout splitting
   decision time (tap → LLM response) from audio time (tap → first audible frame).
 - **Listening status** — shows listening / reconnecting / off, and a clear error with a
@@ -155,6 +189,8 @@ to `cues.jsonl` (gitignored):
 | `GET /stats`, `GET /stats-data` | Stats page and its JSON |
 | `GET /moods` | Moods and per-mood track counts |
 | `GET /track/{mood}` | Random track URL for a mood (404 if unknown) |
+| `GET /moods/{mood}/tracks` | Track filenames in a mood folder |
+| `DELETE /moods/{mood}/tracks/{filename}` | Remove a track from a mood (deletes the file) |
 | `GET /audio/...` | Static audio files |
 | `GET /forge` | Regions, shopkeeps, histories, classes |
 | `POST /forge/{kind}`, `PUT/DELETE /forge/{kind}/{id}` | Create, edit or delete one (`kind`: regions, shopkeeps, histories, classes) |

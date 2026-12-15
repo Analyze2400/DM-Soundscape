@@ -114,7 +114,7 @@
     /* ---------- controls ---------- */
     button, select, input[type=text], input[type=file], textarea { font-family: var(--body); font-size: 14px; color: var(--ink); }
     .btn, #uploadForm button, #newMoodForm button, #keywordAddBtn, #keywordList button, #campaignRow button,
-    #campaignForm button, #keywordForm button, #clearBtn, #pauseBtn {
+    #campaignForm button, #keywordForm button, #clearBtn, #pauseBtn, #moodEditBtn, #moodClose {
       font-family: var(--display); font-weight: 500; font-size: 12px; letter-spacing: 0.5px;
       padding: 4px 11px; border-radius: 4px; cursor: pointer; color: var(--ink);
       border: 1px solid #8a6a3c; background: linear-gradient(#fbf0d6, #e7cf9c);
@@ -196,7 +196,7 @@
     #campaignRow { display: flex; gap: 6px; }
     #campaignRow select { flex: 1; min-width: 0; }
     #campaignRow button { font-size: 14px; padding: 2px 10px; }
-    #campaignStatus, #campaignModalStatus, #uploadStatus, #newMoodStatus, #keywordStatus {
+    #campaignStatus, #campaignModalStatus, #uploadStatus, #newMoodStatus, #keywordStatus, #moodModalStatus {
       font-size: 12.5px; color: var(--ink-faint); min-height: 16px; word-break: break-word; font-style: italic;
     }
     #keywordRow { display: flex; flex-direction: column; gap: 6px; min-height: 0; flex: 1; }
@@ -216,17 +216,17 @@
     #newMoodStatus { grid-column: 1 / -1; }
 
     /* ---------- modals ---------- */
-    #campaignModal, #keywordModal { position: fixed; inset: 0; background: rgba(20, 10, 4, 0.75); display: flex;
+    #campaignModal, #keywordModal, #moodModal { position: fixed; inset: 0; background: rgba(20, 10, 4, 0.75); display: flex;
       align-items: center; justify-content: center; z-index: 100; backdrop-filter: blur(2px); }
-    #campaignModal[hidden], #keywordModal[hidden] { display: none; }
-    #campaignForm, #keywordForm {
+    #campaignModal[hidden], #keywordModal[hidden], #moodModal[hidden] { display: none; }
+    #campaignForm, #keywordForm, #moodForm {
       position: relative; display: flex; flex-direction: column; gap: 8px; width: min(560px, 92vw); max-height: 92vh;
       overflow: auto; padding: 22px 24px;
       background: radial-gradient(ellipse at 20% 10%, rgba(255,255,255,0.45), transparent 55%), linear-gradient(var(--parchment), var(--parchment-dark));
       border: 1px solid #a8864f; border-radius: 6px; box-shadow: inset 0 0 40px rgba(120,80,30,0.35), 0 12px 40px rgba(0,0,0,0.6);
       outline: 2px double rgba(139, 26, 26, 0.5); outline-offset: -8px;
     }
-    #campaignForm h2, #keywordForm h2 { margin: 0 0 4px; font-family: var(--display); font-size: 18px; letter-spacing: 2px;
+    #campaignForm h2, #keywordForm h2, #moodForm h2 { margin: 0 0 4px; font-family: var(--display); font-size: 18px; letter-spacing: 2px;
       text-transform: uppercase; color: var(--crimson); text-align: center; }
     #campaignText { resize: vertical; font: inherit; font-size: 15px; }
     .modal-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 4px; }
@@ -242,7 +242,15 @@
     #keywordTracks b { color: var(--crimson); font-family: var(--display); font-size: 12px; }
     #keywordTracks button { font-size: 12px; padding: 0 6px; border: 1px solid #8a6a3c; background: #f4e4c1;
       color: var(--ink); border-radius: 4px; cursor: pointer; }
-
+    #moodTracks { display: flex; flex-direction: column; gap: 3px; font-size: 13px; max-height: 50vh; overflow: auto; }
+    #moodTracks:empty::before { content: "No tracks in this mood yet."; color: var(--ink-faint); font-style: italic; }
+    #moodTracks div { display: flex; gap: 6px; align-items: center; background: rgba(255, 250, 235, 0.7);
+      border: 1px solid #a8864f; border-radius: 4px; padding: 3px 8px; }
+    #moodTracks div.playing { border-color: var(--crimson); }
+    #moodTracks span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #moodTracks button { font-size: 12px; padding: 0 6px; border: 1px solid #8a6a3c; background: #f4e4c1;
+      color: var(--ink); border-radius: 4px; cursor: pointer; }
+    #moodEditBtn { padding: 2px 9px; }
     /* ---------- below the fold: the Quartermaster's Forge ---------- */
     #forge { margin: 4px 18px 24px; padding: 18px 22px 20px; }
     .forge-grid { display: grid; grid-template-columns: minmax(320px, 420px) 1fr; gap: 18px; align-items: start; }
@@ -406,7 +414,8 @@
       </div>
 
       <div class="section grow">
-        <div class="section-head">Moods <span class="hint">click to override</span></div>
+        <div class="section-head"><span>Moods <span class="hint">click to override</span></span>
+          <span class="tools"><button id="moodEditBtn" type="button" title="Edit mood tracks">✎ Edit</button></span></div>
         <div id="moodBtns"></div>
       </div>
 
@@ -589,6 +598,19 @@
     <div class="modal-actions">
       <button id="campaignCancel" type="button">Cancel</button>
       <button id="campaignBtn" type="submit">Add campaign</button>
+    </div>
+  </form>
+</div>
+
+<div id="moodModal" role="dialog" aria-modal="true" aria-labelledby="moodModalTitle" hidden>
+  <form id="moodForm">
+    <h2 id="moodModalTitle">Edit moods</h2>
+    <select id="moodEditSelect" aria-label="Mood to edit"></select>
+    <div class="hint">Removing a track deletes the file from its mood folder.</div>
+    <div id="moodTracks"></div>
+    <div id="moodModalStatus" role="status"></div>
+    <div class="modal-actions">
+      <button id="moodClose" type="button">Done</button>
     </div>
   </form>
 </div>
@@ -827,6 +849,16 @@ function resumeMusic() {
   renderPauseButton();
 }
 
+// Clears the paused state without restarting the old track, for when a new track
+// is about to crossfade in anyway.
+function unpauseQuietly() {
+  paused = false;
+  players.forEach(a => {
+    if (a._pauseTimer) { clearInterval(a._pauseTimer); a._pauseTimer = null; }
+  });
+  renderPauseButton();
+}
+
 function renderPauseButton() {
   $("pauseBtn").textContent = paused ? "Resume music" : "Pause music";
   $("pauseBtn").classList.toggle("active", paused);
@@ -932,6 +964,109 @@ async function initMoods() {
     console.warn("could not load moods", err);
   }
 }
+
+/* ---------- mood editor: list and remove tracks ---------- */
+function activeTrackPath() {
+  if (activeIdx < 0 || !players[activeIdx].src) return null;
+  try { return decodeURIComponent(new URL(players[activeIdx].src).pathname); } catch { return null; }
+}
+
+function setMoodModalStatus(text, cls = "") {
+  $("moodModalStatus").textContent = text;
+  $("moodModalStatus").className = cls;
+}
+
+async function renderMoodTracks() {
+  const mood = $("moodEditSelect").value;
+  const box = $("moodTracks");
+  box.innerHTML = "";
+  if (!mood) return;
+  try {
+    const res = await fetch(`/moods/${encodeURIComponent(mood)}/tracks`);
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    if ($("moodEditSelect").value !== mood) return;  // selection changed while loading
+    const playing = activeTrackPath();
+    data.tracks.forEach(t => {
+      const row = document.createElement("div");
+      if (playing === `/audio/${mood}/${t}`) { row.classList.add("playing"); row.title = "Now playing"; }
+      const name = document.createElement("span");
+      name.textContent = (row.title ? "♪ " : "") + t;
+      name.title = t;
+      const rm = document.createElement("button");
+      rm.type = "button";
+      rm.textContent = "×";
+      rm.title = "Remove track from " + mood;
+      rm.setAttribute("aria-label", `Remove ${t} from ${mood}`);
+      rm.addEventListener("click", () => removeMoodTrack(mood, t, rm));
+      row.append(name, rm);
+      box.append(row);
+    });
+  } catch (err) {
+    setMoodModalStatus("Could not load tracks: " + err.message, "err");
+  }
+}
+
+async function removeMoodTrack(mood, filename, btn) {
+  if (!confirm(`Remove "${filename}" from ${mood}? This deletes the file.`)) return;
+  btn.disabled = true;
+  const wasPlaying = activeTrackPath() === `/audio/${mood}/${filename}`;
+  try {
+    const res = await fetch(`/moods/${encodeURIComponent(mood)}/tracks/${encodeURIComponent(filename)}`,
+      { method: "DELETE" });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+    setMoodModalStatus(`Removed "${filename}" from ${mood}.`, "ok");
+    const opt = [...$("moodEditSelect").options].find(o => o.value === mood);
+    if (opt) opt.textContent = `${mood} (${data.track_count})`;
+    if (wasPlaying) {
+      // The file is gone, so move on to another track in the mood, or stop if none are left.
+      const next = await (await fetch("/track/" + encodeURIComponent(mood))).json().catch(() => ({}));
+      if (next.track_url) {
+        await playTrack(next.track_url, mood);
+      } else {
+        const a = players[activeIdx];
+        if (a._fadeTimer) { clearInterval(a._fadeTimer); a._fadeTimer = null; }
+        if (!a.paused) fadeOutAndPause(a);
+        a._kwId = null;
+        $("nowPlaying").textContent = "no audio in /audio/" + mood + "/";
+      }
+    }
+    await initMoods();
+    await renderMoodTracks();
+  } catch (err) {
+    setMoodModalStatus("Could not remove track: " + err.message, "err");
+    btn.disabled = false;
+  }
+}
+
+async function openMoodModal(mood) {
+  setMoodModalStatus("");
+  try {
+    const data = await (await fetch("/moods")).json();
+    const select = $("moodEditSelect");
+    select.innerHTML = "";
+    data.moods.forEach(m => select.append(new Option(`${m} (${data.tracks[m]})`, m)));
+    const pick = [mood, currentMood].find(m => m && data.moods.includes(m));
+    if (pick) select.value = pick;
+  } catch (err) {
+    setMoodModalStatus("Could not load moods: " + err.message, "err");
+  }
+  $("moodModal").hidden = false;
+  await renderMoodTracks();
+  $("moodEditSelect").focus();
+}
+
+function closeMoodModal() { $("moodModal").hidden = true; }
+
+$("moodEditBtn").addEventListener("click", () => openMoodModal());
+$("moodClose").addEventListener("click", closeMoodModal);
+$("moodEditSelect").addEventListener("change", () => { setMoodModalStatus(""); renderMoodTracks(); });
+$("moodForm").addEventListener("submit", e => { e.preventDefault(); closeMoodModal(); });
+$("moodModal").addEventListener("mousedown", e => { if (e.target === $("moodModal")) closeMoodModal(); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !$("moodModal").hidden) closeMoodModal();
+});
 
 async function initKeywords() {
   const box = $("keywordList");
@@ -1275,8 +1410,12 @@ async function flashback() {
 }
 
 async function runFlashback(tapAt) {
+  // Pressing Flashback while the music is paused resumes it. Only undo a pause that
+  // was already in place at the tap, not one made while the cue was in flight.
+  const pausedAtTap = paused;
+  const resumeIfPaused = () => { if (pausedAtTap && paused) resumeMusic(); };
   const text = windowText();
-  if (!text) { tourEvent("tour:flashback-empty"); return; }
+  if (!text) { resumeIfPaused(); tourEvent("tour:flashback-empty"); return; }
   const seconds = Number($("window").value);
   const cutoff = Date.now() - seconds * 1000;
   const recent = buffer.filter(x => x.t >= cutoff);
@@ -1295,6 +1434,7 @@ async function runFlashback(tapAt) {
   } catch (err) {
     console.error(err);
     showCueError(`request failed: ${err.message}`);
+    resumeIfPaused();
     $("latency").textContent = `error after ${Math.round(performance.now() - tapAt)} ms`;
     tourEvent("tour:cue", { ok: false });
     return;
@@ -1305,6 +1445,8 @@ async function runFlashback(tapAt) {
   const moodChanged = !!data.mood && data.mood !== moodBefore;
   let audioLatency = null;
   let audioStarted = false;
+  const newTrackComing = !!data.keyword_track || moodChanged;
+  if (pausedAtTap && paused && newTrackComing) unpauseQuietly();  // the new track fades in from silence
   if (data.keyword_track) {
     const before = $("nowPlaying").textContent;
     $("mood").textContent = data.mood;
@@ -1320,6 +1462,12 @@ async function runFlashback(tapAt) {
   } else if (data.mood) {
     highlightMood(data.mood);  // keep the mood indicator in sync without restarting audio
   }
+  if (pausedAtTap && !paused && activeIdx >= 0 && players[activeIdx].paused) {
+    // Unpaused for a new track that never started (e.g. the mood has no audio): resume what's cued.
+    paused = true;
+    resumeMusic();
+  }
+  resumeIfPaused();
 
   finishCue();
 
@@ -1377,7 +1525,7 @@ $("window").addEventListener("input", e => { $("windowVal").textContent = e.targ
 // buttons (which may hold focus after a click) should still trigger a flashback.
 function isTextEntry(el) {
   if (!el) return false;
-  if (el.closest && el.closest("#campaignModal, #forgeModal, #tourIntro")) return true;
+  if (el.closest && el.closest("#campaignModal, #forgeModal, #moodModal, #tourIntro")) return true;
   if (el.isContentEditable || el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
   if (el.tagName === "INPUT") {
     return !["range", "checkbox", "radio", "button", "submit", "reset", "color", "file"].includes(el.type);
@@ -1790,7 +1938,7 @@ const TOUR_STEPS = [
     target: "#pauseBtn",
     title: "Pause & resume music",
     body: `<p><b>Pause music</b> fades the track out over about 1.5 seconds. Click <b>Resume music</b> to start it again.</p>
-      <p>If you press Flashback while the music is paused, the mood still changes, but the new track waits silently until you resume.</p>`,
+      <p>Pressing Flashback while the music is paused resumes it, fading in the new mood's track.</p>`,
     task: "Try it: pause the music, then resume it.",
   },
   {
