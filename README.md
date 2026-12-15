@@ -63,6 +63,11 @@ curl -H "Authorization: Bearer $LITELLM_API_KEY" "$LITELLM_BASE_URL/v1/models"
 
 ## Usage
 
+- **First-run guide** — on the first visit, a pop-up offers a step-by-step guide. It covers how Flashback
+  works and every main control, and asks you to do a few things yourself: upload a track to a mood, press
+  Flashback, create a keyword and forge an item. You can skip any of these, and Escape or **×** ends the guide.
+  Reopen it any time with **? Guide** in the header. Whether you've answered the pop-up is stored in
+  `localStorage` (`dmSoundscapeTourSeen`); remove that key to see the pop-up again.
 - **Buffer** — the last 15 seconds of final transcript, timestamped, shown live on screen.
 - **Listening pill** (header) — click (or Enter/Space) to stop the browser's speech recognition; click again to resume.
   Interim (not-yet-final) words appear in grey and are not sent.

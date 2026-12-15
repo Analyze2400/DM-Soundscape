@@ -314,6 +314,52 @@
     #forge [hidden], #forgeForm [hidden] { display: none !important; }
     @media (max-width: 960px) { .forge-grid { grid-template-columns: 1fr; } #forge { margin: 4px 12px 20px; } }
 
+    /* ---------- first-run guide ---------- */
+    #guideBtn {
+      font-family: var(--display); font-size: 12px; letter-spacing: 1px; padding: 4px 11px; border-radius: 999px;
+      cursor: pointer; color: #e9d6a8; border: 1px solid rgba(201, 162, 39, 0.5); background: rgba(0,0,0,0.25);
+    }
+    #guideBtn:hover { border-color: var(--gold); background: rgba(0,0,0,0.4); }
+    #tourIntro { position: fixed; inset: 0; z-index: 300; display: flex; align-items: center; justify-content: center;
+      background: rgba(20, 10, 4, 0.75); backdrop-filter: blur(2px); }
+    #tourIntro[hidden], #tourSpot[hidden], #tourCard[hidden] { display: none; }
+    #tourIntro .tour-box { width: min(480px, 92vw); text-align: center; }
+    .tour-box {
+      position: relative; display: flex; flex-direction: column; gap: 8px; padding: 20px 22px 16px; color: var(--ink);
+      background: radial-gradient(ellipse at 20% 10%, rgba(255,255,255,0.45), transparent 55%), linear-gradient(var(--parchment), var(--parchment-dark));
+      border: 1px solid #a8864f; border-radius: 6px; box-shadow: inset 0 0 40px rgba(120,80,30,0.35), 0 12px 40px rgba(0,0,0,0.6);
+      outline: 2px double rgba(139, 26, 26, 0.5); outline-offset: -8px;
+    }
+    .tour-box h2 { margin: 0; font-family: var(--display); font-size: 17px; letter-spacing: 2px; text-transform: uppercase;
+      color: var(--crimson); }
+    .tour-box p { margin: 0; font-size: 15px; line-height: 1.45; }
+    .tour-box ul, .tour-box ol { margin: 0; padding-left: 20px; font-size: 14.5px; line-height: 1.4; }
+    .tour-actions { display: flex; gap: 8px; justify-content: flex-end; align-items: center; margin-top: 6px; }
+    #tourIntro .tour-actions { justify-content: center; }
+    .tour-actions button {
+      font-family: var(--display); font-size: 12.5px; letter-spacing: 0.5px; padding: 5px 12px; border-radius: 4px;
+      cursor: pointer; color: var(--ink); border: 1px solid #8a6a3c; background: linear-gradient(#fbf0d6, #e7cf9c);
+    }
+    .tour-actions button.primary { color: #fbe9b7; border-color: var(--crimson-dark); background: linear-gradient(#a52323, var(--crimson-dark)); }
+    .tour-actions button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .tour-actions .grow { flex: 1; }
+    #tourSpot {
+      position: fixed; z-index: 250; pointer-events: none; border-radius: 8px;
+      box-shadow: 0 0 0 3px var(--gold), 0 0 18px 4px rgba(240, 216, 120, 0.7);
+    }
+    #tourSpot.none, #tourSpot.modal { display: none; }
+    #tourDim { position: fixed; inset: 0; z-index: 249; pointer-events: none; background: rgba(10, 5, 2, 0.6); }
+    #tourDim[hidden], #tourDim.modal { display: none; }
+    #tourCard { position: fixed; z-index: 260; width: min(380px, calc(100vw - 24px)); max-height: calc(100vh - 24px); overflow: auto; }
+    #tourCard .tour-step { font-family: var(--display); font-size: 11px; letter-spacing: 1.5px; color: var(--ink-faint); text-transform: uppercase; }
+    #tourCard .tour-close { position: absolute; top: 10px; right: 12px; border: 0; background: none; cursor: pointer;
+      font-size: 18px; color: var(--ink-soft); line-height: 1; padding: 2px 4px; }
+    #tourTask { font-size: 14px; padding: 6px 9px; border-radius: 4px; border: 1px dashed var(--crimson); background: rgba(139, 26, 26, 0.07); }
+    #tourTask.done { border: 1px solid var(--ok); background: rgba(47, 107, 47, 0.1); color: var(--ok); }
+    #tourTask[hidden] { display: none; }
+    #tourHint { font-size: 13.5px; color: var(--err); font-style: italic; }
+    #tourHint:empty { display: none; }
+
     /* Narrow windows: stack the pages and allow scrolling as a fallback. */
     @media (max-width: 960px) {
       body { overflow: auto; }
@@ -342,7 +388,8 @@
     <div id="listenStatus" role="button" tabindex="0" title="Click to pause/resume speech recognition"><span id="listenDot" class="dot"></span><span id="listenState">listening off</span></div>
     <h1><span class="flourish">⚜</span>DM Soundscape<span class="flourish">⚜</span>
       <span class="tagline">~ a tome of sound for the Dungeon Master ~</span></h1>
-    <div class="header-right"><span class="hint">Press <kbd>Space</kbd> to cast Flashback</span></div>
+    <div class="header-right"><span class="hint">Press <kbd>Space</kbd> to cast Flashback</span>
+      <button id="guideBtn" type="button" title="Open the step-by-step guide">? Guide</button></div>
   </header>
 
   <main>
@@ -561,6 +608,36 @@
       <button id="keywordBtn" type="submit">Create keyword</button>
     </div>
   </form>
+</div>
+
+<div id="tourIntro" role="dialog" aria-modal="true" aria-labelledby="tourIntroTitle" hidden>
+  <div class="tour-box">
+    <h2 id="tourIntroTitle">Welcome, Dungeon Master</h2>
+    <p>Is this your first time here? Would you like a step-by-step guide to setting up DM Soundscape?
+      It shows you how Flashback works, walks you through adding music and a keyword, and covers the Forge and every important button.</p>
+    <p class="hint">You can open the guide again any time with the <b>? Guide</b> button at the top right.</p>
+    <div class="tour-actions">
+      <button id="tourDecline" type="button">No thanks</button>
+      <button id="tourAccept" type="button" class="primary">Yes, show me</button>
+    </div>
+  </div>
+</div>
+
+<div id="tourDim" hidden></div>
+<div id="tourSpot" hidden></div>
+<div id="tourCard" class="tour-box" role="dialog" aria-live="polite" aria-labelledby="tourTitle" hidden>
+  <button class="tour-close" id="tourClose" type="button" title="End the guide" aria-label="End the guide">×</button>
+  <span class="tour-step" id="tourStep"></span>
+  <h2 id="tourTitle"></h2>
+  <div id="tourBody"></div>
+  <div id="tourTask" hidden></div>
+  <div id="tourHint" role="status"></div>
+  <div class="tour-actions">
+    <button id="tourBack" type="button">Back</button>
+    <span class="grow"></span>
+    <button id="tourSkip" type="button" title="Move on without doing this step">Skip step</button>
+    <button id="tourNext" type="button" class="primary">Next</button>
+  </div>
 </div>
 
 <script>
@@ -985,7 +1062,8 @@ $("keywordForm").addEventListener("submit", async e => {
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : `HTTP ${res.status}`);
     closeKeywordModal();
-    initKeywords();
+    await initKeywords();
+    tourEvent("tour:keyword", { phrase: data.phrase });
   } catch (err) {
     $("keywordStatus").textContent = err.message;
     $("keywordStatus").className = "err";
@@ -1162,6 +1240,7 @@ $("uploadForm").addEventListener("submit", async e => {
     setUploadStatus(`Saved as ${data.filename} in ${data.mood}.`, "ok");
     $("uploadFile").value = "";
     await initMoods();  // enables the mood button if it was empty before
+    tourEvent("tour:upload", { mood: data.mood, filename: data.filename });
   } catch (err) {
     setUploadStatus("Upload failed: " + err.message, "err");
   } finally {
@@ -1197,7 +1276,7 @@ async function flashback() {
 
 async function runFlashback(tapAt) {
   const text = windowText();
-  if (!text) return;
+  if (!text) { tourEvent("tour:flashback-empty"); return; }
   const seconds = Number($("window").value);
   const cutoff = Date.now() - seconds * 1000;
   const recent = buffer.filter(x => x.t >= cutoff);
@@ -1217,6 +1296,7 @@ async function runFlashback(tapAt) {
     console.error(err);
     showCueError(`request failed: ${err.message}`);
     $("latency").textContent = `error after ${Math.round(performance.now() - tapAt)} ms`;
+    tourEvent("tour:cue", { ok: false });
     return;
   }
   if (data.error) showCueError(`LLM request failed, playing previous mood. ${data.error}`);
@@ -1258,6 +1338,7 @@ async function runFlashback(tapAt) {
       ` ${data.mood}${moodChanged ? " *" : ""}${data.keyword ? ` [keyword: ${data.keyword}]` : ""}`;
     $("cuelog").prepend(item);
     logCue({ sendText, data, decisionLatency, audioLatency, moodChanged });
+    tourEvent("tour:cue", { ok: !data.error, mood: data.mood, keyword: data.keyword });
   }
 }
 
@@ -1296,7 +1377,7 @@ $("window").addEventListener("input", e => { $("windowVal").textContent = e.targ
 // buttons (which may hold focus after a click) should still trigger a flashback.
 function isTextEntry(el) {
   if (!el) return false;
-  if (el.closest && el.closest("#campaignModal, #forgeModal")) return true;
+  if (el.closest && el.closest("#campaignModal, #forgeModal, #tourIntro")) return true;
   if (el.isContentEditable || el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
   if (el.tagName === "INPUT") {
     return !["range", "checkbox", "radio", "button", "submit", "reset", "color", "file"].includes(el.type);
@@ -1511,8 +1592,10 @@ $("forgeBtn").addEventListener("click", async () => {
     const cards = data.items.map(it => renderItem(it, data.mode, data.context));
     $("forgeResults").prepend(...cards);
     setForgeStatus(`Forged ${data.items.length} item${data.items.length > 1 ? "s" : ""} in ${data.latency_ms} ms.`, "ok");
+    tourEvent("tour:forge", { ok: true });
   } catch (err) {
     setForgeStatus(err.message, "err");
+    tourEvent("tour:forge", { ok: false });
   } finally {
     $("forgeBtn").disabled = false;
     updateRarityOdds();
@@ -1597,6 +1680,386 @@ function initRarities() {
 initRarities();
 
 $("forgeClear").addEventListener("click", () => { $("forgeResults").replaceChildren(); setForgeStatus(""); });
+
+/* ---------- first-run guide ---------- */
+const TOUR_SEEN_KEY = "dmSoundscapeTourSeen";
+const TOUR_STEPS = [
+  {
+    title: "Welcome to DM Soundscape",
+    body: `<p>DM Soundscape listens to your table and, when you ask it to, picks music that fits the scene.</p>
+      <p>This guide takes a few minutes. Some steps ask you to do something (add a track, try Flashback,
+      add a keyword, forge an item). You can skip any of them, and you can close the guide with <b>×</b> whenever you like.</p>`,
+  },
+  {
+    target: "#listenStatus",
+    title: "Listening: pause & resume",
+    body: `<p>This pill shows whether the app is turning speech into text. A <b>green dot</b> means it's listening.</p>
+      <ul><li><b>Click it</b> (or focus it and press Enter) to <b>pause listening</b>. Nothing you say is captured while it's paused.</li>
+      <li>Click it again to <b>resume</b>.</li></ul>
+      <p class="hint">You need Chrome or Edge, and you have to allow the microphone. Only text is ever sent, never audio.</p>`,
+    task: "Try it: click the pill to pause listening, then click it again to resume.",
+  },
+  {
+    target: "#buffer",
+    title: "The rolling buffer",
+    body: `<p>Everything said at the table shows up here and stays for <b>15 seconds</b>.
+      Grey italic words are still being worked out and aren't sent yet.</p>
+      <p>Nothing here leaves your computer until <b>you</b> press Flashback.</p>`,
+  },
+  {
+    target: "#clearBtn",
+    title: "Clear buffer",
+    body: `<p>This <b>empties the buffer</b> right away, for example after table talk you don't want the next Flashback to hear.
+      It works whether listening is on or paused.</p>`,
+  },
+  {
+    target: "#flashback",
+    title: "How Flashback works",
+    body: `<ol><li>You narrate as usual. Your words collect in the buffer.</li>
+      <li>When the scene changes, press <b>FLASHBACK</b> or <kbd>Space</kbd>.</li>
+      <li>The last few seconds of narration go to the AI. It picks the mood that fits best (combat, tavern, mystery…).</li>
+      <li>A track from that mood's folder <b>fades in</b> as the old one fades out. If the mood hasn't changed, the music keeps playing.</li></ol>
+      <p class="hint">The AI is called only when you press Flashback, never in the background. After each press there's a 2-second cooldown.</p>`,
+  },
+  {
+    target: () => $("window").parentElement,
+    title: "Listen window",
+    body: `<p>This sets how many seconds of the buffer a Flashback sends, from 5 to 15.
+      Use a shorter window for quick scene changes and a longer one for slow-building scenes.</p>`,
+  },
+  {
+    target: "#uploadForm",
+    title: "Add a track to a mood",
+    body: `<p>Each mood plays music from its own folder. A mood with no tracks shows up greyed out and can't be played.</p>
+      <ol><li>Click <b>Choose File</b> and pick an audio file (.mp3, .ogg, .wav, .m4a, .flac, .opus).</li>
+      <li>Pick a <b>mood</b> from the list. The number shows how many tracks it already has.</li>
+      <li>Click <b>Upload to mood</b>.</li></ol>`,
+    action: {
+      event: "tour:upload",
+      task: "Upload at least one audio track to a mood.",
+      done: d => `Done! “${d.filename}” was added to the ${d.mood} mood.`,
+    },
+  },
+  {
+    target: "#newMoodForm",
+    title: "Create a mood folder",
+    body: `<p>Want a mood that isn't on the list, like “rainy village” or “dragon lair”? Type a name and click <b>Create mood</b>,
+      then upload tracks to it above. The AI can choose any mood that has music in it.</p>`,
+  },
+  {
+    target: "#moodBtns",
+    title: "Mood buttons: manual override",
+    body: `<p>Click any mood to <b>switch to it right away</b>. This doesn't use the AI.
+      The mood that's playing is highlighted in red.</p>
+      <p class="hint">Greyed-out moods have no tracks yet.</p>`,
+    task: "Try it: click the mood you just added a track to.",
+  },
+  {
+    target: "#flashback",
+    title: "Use the Flashback button",
+    body: `<p>Now try it. Say a line out loud like a DM would, for example:</p>
+      <p><i>“Steel rings out as the goblins charge from the treeline. Roll initiative!”</i></p>
+      <p>Wait for your words to show up in the buffer, then press <b>FLASHBACK</b> (or <kbd>Space</kbd>).</p>`,
+    action: {
+      event: "tour:cue",
+      task: "Speak a line, then press Flashback.",
+      done: d => d.ok
+        ? `The AI picked “${d.mood}”${d.keyword ? ` (keyword “${d.keyword}”)` : ""}. Listen for the music to change.`
+        : "The cue was sent, but the AI call failed, so the previous mood kept playing. Check MODEL and your API key in .env.",
+    },
+  },
+  {
+    target: ".mood-banner",
+    title: "Current mood & now playing",
+    body: `<p>Here you can see the current mood and the name of the file that's playing.</p>`,
+  },
+  {
+    target: () => $("latency").parentElement,
+    title: "Latency",
+    body: `<p><b>decision</b> is the time from your press until the AI answered.
+      <b>audio</b> is the time from your press until the new music could be heard.</p>`,
+  },
+  {
+    target: "#cuelog",
+    title: "Chronicle of cues",
+    body: `<p>Every Flashback is listed here, newest at the top, with its time, latency and mood.
+      <b>*</b> means the mood changed, and <b>FAILED</b> means the AI call didn't work.
+      You'll find more stats at <a href="/stats" target="_blank">/stats</a>.</p>`,
+  },
+  {
+    target: "#pauseBtn",
+    title: "Pause & resume music",
+    body: `<p><b>Pause music</b> fades the track out over about 1.5 seconds. Click <b>Resume music</b> to start it again.</p>
+      <p>If you press Flashback while the music is paused, the mood still changes, but the new track waits silently until you resume.</p>`,
+    task: "Try it: pause the music, then resume it.",
+  },
+  {
+    target: () => $("volume").parentElement,
+    title: "Volume",
+    body: `<p>This is the main volume. It also applies to tracks while they fade in and out.</p>`,
+  },
+  {
+    target: "#keywordRow",
+    title: "How keywords work",
+    body: `<p>A keyword is a word or phrase you say at the table that <b>takes priority over the AI</b>.
+      When you press Flashback and the text being sent contains the keyword, its music plays instead.</p>
+      <ul><li><b>Custom tracks</b> are tied only to that keyword. They play first, in the order you set.</li>
+      <li>After those, it plays from the <b>moods</b> you ticked. If you ticked more than one, the AI picks the best fit.</li>
+      <li>If several keywords were said, the most recent one wins.</li></ul>
+      <p class="hint">Use ✎ to edit a keyword and × to delete it.</p>`,
+  },
+  {
+    target: "#keywordAddBtn",
+    title: "Add a keyword",
+    body: `<ol><li>Click <b>+ Keyword</b>.</li>
+      <li>Type a phrase, for example <i>“roll initiative”</i>.</li>
+      <li>Tick one or more moods, add your own tracks, or do both. You can drag tracks to reorder them.</li>
+      <li>Click <b>Create keyword</b>.</li></ol>`,
+    action: {
+      event: "tour:keyword",
+      task: "Create a keyword.",
+      done: d => `Keyword “${d.phrase}” added. Say it before a Flashback and its music will play.`,
+    },
+  },
+  {
+    target: "#campaignRow",
+    title: "Campaign",
+    body: `<p>The AI reads your campaign notes (setting, factions, NPCs, tone) so the moods it picks fit your world.
+      Choose one from the list, use <b>+</b> to add a new one, or use <b>✎</b> to edit the text of the selected campaign.
+      The Forge uses it too.</p>`,
+  },
+  {
+    target: "#forge",
+    scroll: "start",
+    title: "The Quartermaster's Forge",
+    body: `<p>Scroll down from the main page to reach the Forge. It uses the AI to <b>create D&D 5e items</b> that fit your campaign.
+      The AI is only called when you press Forge.</p>`,
+  },
+  {
+    target: "#forgeModes",
+    title: "Source of the loot",
+    body: `<ul><li><b>Shop</b>: items for sale, with prices</li>
+      <li><b>Dungeon</b>: treasure and relics found on an adventure</li>
+      <li><b>Reward</b>: a gift made for a particular hero</li></ul>`,
+  },
+  {
+    target: () => $("forgeRegion").closest(".section"),
+    title: "Region, shopkeep, history & class",
+    body: `<p>All of these are optional. Use <b>+</b> to add a region, and use <b>✎</b> to edit or delete the selected one.</p>
+      <p>Each source adds its own setting below: <b>Shopkeep</b> for Shop (picking one also selects their region),
+      <b>Dungeon history</b> for Dungeon, and <b>Class</b> for Reward.</p>`,
+  },
+  {
+    target: () => $("forgeCount").closest(".section"),
+    title: "How many items",
+    body: `<p>Choose how many items to make at once, from 1 to 10.</p>`,
+  },
+  {
+    target: () => $("forgeRarities").closest(".section"),
+    title: "Rarity",
+    body: `<p>Tick the rarities you want to allow, then set how often each one comes up (0–100).
+      The right column shows the real chance for each item. These settings are saved in your browser.</p>`,
+  },
+  {
+    target: "#forgeBtn",
+    title: "Strike the anvil",
+    body: `<p>Click <b>Forge</b> to create your items.</p>`,
+    action: {
+      event: "tour:forge",
+      task: "Forge at least one item.",
+      done: d => d.ok
+        ? "Your items are ready. You'll find them on the right."
+        : "Forging didn't work. Check MODEL and your API key in .env. The details are in failures.log.",
+    },
+  },
+  {
+    target: () => $("forgeResults").closest(".section"),
+    title: "Forged items",
+    body: `<p>New items appear at the top. Each card shows the item's rarity (by color), type, attunement, price and what it was made for.
+      <b>Clear</b> removes them from the page.</p>`,
+  },
+  {
+    target: "#guideBtn",
+    scroll: "top",
+    title: "You're ready!",
+    body: `<p>Quick recap: speak, then press <kbd>Space</kbd> when the scene changes. Click a mood to switch by hand,
+      and use keywords for big moments.</p>
+      <p>You can open this guide again any time with <b>? Guide</b>. Have a great session!</p>`,
+  },
+];
+
+let tour = null;  // { i, done: Set<number>, timer }
+
+function tourEvent(name, detail = {}) {
+  document.dispatchEvent(new CustomEvent(name, { detail }));
+}
+
+function tourTarget(step) {
+  if (!step.target) return null;
+  const el = typeof step.target === "function" ? step.target() : document.querySelector(step.target);
+  return el && el.getClientRects().length ? el : null;
+}
+
+function tourModalOpen() {
+  return ["keywordModal", "campaignModal", "forgeModal"].some(id => !$(id).hidden);
+}
+
+function showTourIntro() {
+  $("tourIntro").hidden = false;
+  $("tourAccept").focus();
+}
+
+function closeTourIntro(start) {
+  $("tourIntro").hidden = true;
+  localStorage.setItem(TOUR_SEEN_KEY, "1");
+  if (start) startTour();
+}
+
+function startTour() {
+  if (tour) endTour();
+  tour = { i: 0, done: new Set(), timer: setInterval(positionTour, 150) };
+  window.addEventListener("resize", positionTour);
+  window.addEventListener("scroll", positionTour, true);
+  $("tourDim").hidden = false;
+  $("tourSpot").hidden = false;
+  $("tourCard").hidden = false;
+  showTourStep(0);
+}
+
+function endTour() {
+  if (!tour) return;
+  clearInterval(tour.timer);
+  tour = null;
+  window.removeEventListener("resize", positionTour);
+  window.removeEventListener("scroll", positionTour, true);
+  $("tourDim").hidden = true;
+  $("tourSpot").hidden = true;
+  $("tourCard").hidden = true;
+}
+
+function showTourStep(i) {
+  tour.i = i;
+  const step = TOUR_STEPS[i];
+  const last = i === TOUR_STEPS.length - 1;
+  $("tourStep").textContent = `Step ${i + 1} of ${TOUR_STEPS.length}`;
+  $("tourTitle").textContent = step.title;
+  $("tourBody").innerHTML = step.body;
+  $("tourHint").textContent = "";
+  $("tourBack").disabled = i === 0;
+  $("tourNext").textContent = last ? "Finish" : "Next";
+  renderTourTask();
+
+  const el = tourTarget(step);
+  if (step.scroll === "top") window.scrollTo({ top: 0, behavior: "smooth" });
+  else if (el) el.scrollIntoView({ block: step.scroll || "center", inline: "nearest", behavior: "smooth" });
+  positionTour();
+}
+
+function renderTourTask(detail) {
+  const step = TOUR_STEPS[tour.i];
+  const task = $("tourTask");
+  const text = step.action ? step.action.task : step.task;
+  task.hidden = !text;
+  const done = tour.done.has(tour.i);
+  task.classList.toggle("done", done);
+  if (detail && step.action) task.textContent = "✔ " + step.action.done(detail);
+  else if (!done) task.textContent = (step.action ? "☐ " : "") + (text || "");
+  $("tourNext").disabled = !!step.action && !done;
+  $("tourSkip").hidden = !step.action || done;
+}
+
+function positionTour() {
+  if (!tour) return;
+  const spot = $("tourSpot");
+  const dim = $("tourDim");
+  const card = $("tourCard");
+  const vw = window.innerWidth, vh = window.innerHeight, m = 12;
+  const cw = card.offsetWidth, ch = card.offsetHeight;
+  if (tourModalOpen()) {
+    // Keep out of the way of the dialog the user is filling in.
+    spot.className = dim.className = "modal";
+    Object.assign(spot.style, { top: "0px", left: "0px", width: "0px", height: "0px" });
+    Object.assign(card.style, { left: m + "px", top: Math.max(m, vh - ch - m) + "px" });
+    return;
+  }
+  const el = tourTarget(TOUR_STEPS[tour.i]);
+  if (!el) {
+    spot.className = "none";
+    dim.className = "";
+    dim.style.clipPath = "none";
+    Object.assign(spot.style, { top: vh / 2 + "px", left: vw / 2 + "px", width: "0px", height: "0px" });
+    Object.assign(card.style, { left: (vw - cw) / 2 + "px", top: Math.max(m, (vh - ch) / 2) + "px" });
+    return;
+  }
+  const r = el.getBoundingClientRect();
+  const pad = 6;
+  const top = Math.max(0, r.top - pad), left = Math.max(0, r.left - pad);
+  const bottom = Math.min(vh, r.bottom + pad), right = Math.min(vw, r.right + pad);
+  spot.className = dim.className = "";
+  // Dim everything except a hole around the target (evenodd cuts the inner rectangle out).
+  dim.style.clipPath = `polygon(evenodd, 0 0, ${vw}px 0, ${vw}px ${vh}px, 0 ${vh}px, 0 0, ` +
+    `${left}px ${top}px, ${right}px ${top}px, ${right}px ${bottom}px, ${left}px ${bottom}px, ${left}px ${top}px)`;
+  Object.assign(spot.style, {
+    top: top + "px", left: left + "px",
+    width: Math.max(0, right - left) + "px", height: Math.max(0, bottom - top) + "px",
+  });
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(v, hi));
+  let x, y;
+  if (bottom + m + ch <= vh - m) {
+    y = bottom + m; x = r.left + r.width / 2 - cw / 2;
+  } else if (top - m - ch >= m) {
+    y = top - m - ch; x = r.left + r.width / 2 - cw / 2;
+  } else if (right + m + cw <= vw - m) {
+    x = right + m; y = r.top;
+  } else if (left - m - cw >= m) {
+    x = left - m - cw; y = r.top;
+  } else {
+    x = vw - cw - m; y = vh - ch - m;
+  }
+  Object.assign(card.style, { left: clamp(x, m, vw - cw - m) + "px", top: clamp(y, m, vh - ch - m) + "px" });
+}
+
+function tourNext() {
+  if (!tour) return;
+  if (tour.i >= TOUR_STEPS.length - 1) endTour();
+  else showTourStep(tour.i + 1);
+}
+
+["tour:upload", "tour:cue", "tour:keyword", "tour:forge"].forEach(name => {
+  document.addEventListener(name, e => {
+    if (!tour) return;
+    const step = TOUR_STEPS[tour.i];
+    if (!step.action || step.action.event !== name) return;
+    tour.done.add(tour.i);
+    $("tourHint").textContent = "";
+    renderTourTask(e.detail);
+    positionTour();
+  });
+});
+document.addEventListener("tour:flashback-empty", () => {
+  if (!tour || TOUR_STEPS[tour.i].action?.event !== "tour:cue") return;
+  $("tourHint").textContent = userPaused || !listening
+    ? "Listening is paused or off. Click the listening pill at the top left, then speak a line."
+    : "The buffer is empty. Say a line out loud, wait until it appears in the Scribe's Scroll, then press Flashback.";
+  positionTour();
+});
+
+$("tourAccept").addEventListener("click", () => closeTourIntro(true));
+$("tourDecline").addEventListener("click", () => closeTourIntro(false));
+$("guideBtn").addEventListener("click", startTour);
+$("tourClose").addEventListener("click", endTour);
+$("tourBack").addEventListener("click", () => { if (tour && tour.i > 0) showTourStep(tour.i - 1); });
+$("tourNext").addEventListener("click", tourNext);
+$("tourSkip").addEventListener("click", tourNext);
+// Capture phase: runs before the modals' own Escape handlers close them, so closing a
+// modal with Escape doesn't also end the guide.
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  if (!$("tourIntro").hidden) closeTourIntro(false);
+  else if (tour && !tourModalOpen()) endTour();
+}, true);
+
+if (!localStorage.getItem(TOUR_SEEN_KEY)) showTourIntro();
 
 startListening();
 initMoods();
