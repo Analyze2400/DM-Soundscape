@@ -861,6 +861,272 @@ def pick_track(mood: str) -> str | None:
     return f"/audio/{mood}/{files[random.randrange(len(files))]}" if files else None
 
 
+# ---------- Item forge: regions, shopkeeps, dungeon histories, classes, item generation ----------
+
+FORGE_PATH = os.path.join(BASE_DIR, "forge.json")
+FORGE_KINDS = ("regions", "shopkeeps", "histories", "classes")
+FORGE_MODES = ("shop", "dungeon", "reward")
+MAX_FORGE_NAME_LEN = 60
+MAX_FORGE_NOTES = 2000
+MAX_ITEMS_PER_REQUEST = 10
+ITEM_LLM_TIMEOUT_S = float(os.getenv("ITEM_LLM_TIMEOUT_S", "60"))
+RARITIES = ("common", "uncommon", "rare", "very rare", "legendary", "artifact")
+DEFAULT_CLASSES = {
+    "Barbarian": "Primal warrior fueled by rage. Strength-based heavy hitter with great weapons, light or medium "
+                 "armor and high HP; values toughness and raw power over finesse.",
+    "Bard": "Charismatic performer whose music and words weave magic. Support caster and skill expert; uses "
+            "instruments, light armor and rapiers; inspiration, enchantment and lore.",
+    "Cleric": "Divine champion channeling a deity's power. Wisdom caster, healer and support in medium armor "
+              "with a shield and holy symbol; their domain shapes their focus.",
+    "Druid": "Keeper of nature who wields primal magic and shapeshifts with Wild Shape. Wisdom caster who avoids "
+             "metal armor; wooden staves, herbs and natural foci.",
+    "Fighter": "Master of weapons and armor. Versatile martial combatant in any armor with any weapon; extra "
+               "attacks and Action Surge; may be a tactician, archer or knight.",
+    "Monk": "Disciplined martial artist harnessing ki. Unarmed strikes and simple weapons, no armor; fast and "
+            "agile, Dexterity and Wisdom; values focus and mobility.",
+    "Paladin": "Holy warrior bound by a sacred oath. Heavy armor, martial weapons, Divine Smite, auras and "
+               "healing; Strength and Charisma; their oath defines their ideals.",
+    "Ranger": "Wilderness hunter and tracker. Bows or two weapons, medium armor, favored terrain and foes, "
+              "light nature magic; Dexterity and Wisdom.",
+    "Rogue": "Cunning expert in stealth, skills and precision. Sneak Attack with finesse or ranged weapons, "
+             "light armor and thieves' tools; Dexterity; traps, tricks and infiltration.",
+    "Sorcerer": "Innate spellcaster with magic in their blood. Charisma caster who reshapes spells with "
+                "Metamagic; little armor; draconic, wild or other sorcerous origins.",
+    "Warlock": "Wielder of magic granted by a pact with an otherworldly patron. Charisma caster with Eldritch "
+               "Blast and invocations; pact weapons, tomes or familiars.",
+    "Wizard": "Scholarly arcane caster who learns spells from a spellbook. Intelligence caster, no armor; "
+              "staves, wands, scrolls, components and arcane knowledge.",
+}
+
+
+def new_forge_id() -> str:
+    return f"{int(time.time() * 1000)}{random.randrange(1000):03d}"
+
+
+def default_forge() -> dict:
+    return {"regions": [], "shopkeeps": [], "histories": [],
+            "classes": [{"id": f"class-{n.lower()}", "name": n, "notes": t, "builtin": True}
+                        for n, t in DEFAULT_CLASSES.items()]}
+
+
+def load_forge() -> dict:
+    try:
+        with open(FORGE_PATH, encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            raise ValueError
+    except (OSError, ValueError):
+        return default_forge()
+    return {k: [x for x in data.get(k, []) if isinstance(x, dict) and "id" in x] for k in FORGE_KINDS}
+
+
+def save_forge(data: dict) -> None:
+    tmp = FORGE_PATH + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=2)
+    os.replace(tmp, FORGE_PATH)
+
+
+class ForgeEntry(BaseModel):
+    name: str = ""
+    notes: str = ""
+    region_id: str | None = None  # shopkeeps only
+
+
+def clean_forge_entry(kind: str, req: ForgeEntry, data: dict, eid: str | None) -> dict:
+    name = " ".join(req.name.split())
+    notes = req.notes.strip()
+    if len(notes) > MAX_FORGE_NOTES:
+        raise HTTPException(400, f"notes are over {MAX_FORGE_NOTES} characters")
+    if kind == "histories":
+        if not notes:
+            raise HTTPException(400, "history notes are empty")
+        return {"notes": notes}
+    if not name or len(name) > MAX_FORGE_NAME_LEN:
+        raise HTTPException(400, f"name is required (max {MAX_FORGE_NAME_LEN} characters)")
+    if any(x["name"].lower() == name.lower() and x["id"] != eid for x in data[kind]):
+        raise HTTPException(409, f"'{name}' already exists")
+    entry = {"name": name, "notes": notes}
+    if kind == "shopkeeps":
+        if req.region_id and not any(r["id"] == req.region_id for r in data["regions"]):
+            raise HTTPException(400, "unknown region")
+        entry["region_id"] = req.region_id or None
+    return entry
+
+
+def check_kind(kind: str) -> None:
+    if kind not in FORGE_KINDS:
+        raise HTTPException(404, "unknown forge list")
+
+
+@app.get("/forge")
+async def get_forge():
+    return {**load_forge(), "max_items": MAX_ITEMS_PER_REQUEST, "max_notes": MAX_FORGE_NOTES,
+            "max_name_len": MAX_FORGE_NAME_LEN}
+
+
+@app.post("/forge/{kind}", status_code=201)
+async def create_forge_entry(kind: str, req: ForgeEntry):
+    check_kind(kind)
+    data = load_forge()
+    entry = {"id": new_forge_id(), **clean_forge_entry(kind, req, data, None)}
+    data[kind].append(entry)
+    save_forge(data)
+    return entry
+
+
+@app.put("/forge/{kind}/{eid}")
+async def update_forge_entry(kind: str, eid: str, req: ForgeEntry):
+    check_kind(kind)
+    data = load_forge()
+    current = next((x for x in data[kind] if x["id"] == eid), None)
+    if not current:
+        raise HTTPException(404, "unknown entry")
+    current.update(clean_forge_entry(kind, req, data, eid))
+    save_forge(data)
+    return current
+
+
+@app.delete("/forge/{kind}/{eid}")
+async def delete_forge_entry(kind: str, eid: str):
+    check_kind(kind)
+    data = load_forge()
+    if not any(x["id"] == eid for x in data[kind]):
+        raise HTTPException(404, "unknown entry")
+    data[kind] = [x for x in data[kind] if x["id"] != eid]
+    if kind == "regions":
+        for s in data["shopkeeps"]:
+            if s.get("region_id") == eid:
+                s["region_id"] = None
+    save_forge(data)
+    return {"deleted": eid}
+
+
+class ItemRequest(BaseModel):
+    mode: str
+    count: int = 1
+    region_id: str | None = None
+    shopkeep_id: str | None = None
+    history_id: str | None = None
+    class_id: str | None = None
+
+
+MODE_BRIEFS = {
+    "shop": "Items stocked for sale in a shop. Mostly practical gear, consumables and common/uncommon magic "
+            "items unless the context suggests a rarer stock. Give each a fair asking price in gp.",
+    "dungeon": "Loot discovered in a dungeon: treasure, relics, and gear left behind by former inhabitants. "
+               "Items may be ancient, damaged, strange or cursed, and should hint at the place's past. "
+               "Give an estimated value in gp.",
+    "reward": "A reward granted to a party member for a deed or quest. It should be exciting, useful in play "
+              "and feel earned. Give an estimated value in gp.",
+}
+
+
+def find_entry(data: dict, kind: str, eid: str | None) -> dict | None:
+    if not eid:
+        return None
+    entry = next((x for x in data[kind] if x["id"] == eid), None)
+    if not entry:
+        raise HTTPException(400, f"unknown {kind[:-1] if kind != 'histories' else 'history'}")
+    return entry
+
+
+def item_prompt(req: ItemRequest, data: dict) -> tuple[str, dict]:
+    region = find_entry(data, "regions", req.region_id)
+    parts = [f"Generate exactly {req.count} D&D 5e item(s).", f"Context: {MODE_BRIEFS[req.mode]}"]
+    used = {"region": region["name"] if region else None}
+    if req.mode == "shop" and (keep := find_entry(data, "shopkeeps", req.shopkeep_id)):
+        parts.append(f"Shopkeep: {keep['name']}. {keep['notes'] or ''}".strip() +
+                     " Let their personality, trade and tastes shape what they sell and how it is described.")
+        used["shopkeep"] = keep["name"]
+    if req.mode == "dungeon" and (hist := find_entry(data, "histories", req.history_id)):
+        parts.append(f"Dungeon history: {hist['notes']} Items should reflect this history.")
+        used["history"] = hist["notes"][:60]
+    if req.mode == "reward" and (cls := find_entry(data, "classes", req.class_id)):
+        parts.append(f"Recipient's class: {cls['name']}. {cls['notes'] or ''}".strip() +
+                     " Tailor the items so this class would use and value them.")
+        used["class"] = cls["name"]
+    if region:
+        parts.append(f"Region: {region['name']}. {region['notes'] or ''}".strip() +
+                     " Items should feel native to this region (materials, culture, style, local dangers).")
+    parts.append('Return JSON only: {"items": [{"name": str, "type": str, "rarity": one of ' +
+                 ", ".join(RARITIES) + ', "attunement": bool, "value_gp": number, '
+                 '"description": str (2-4 sentences: look, effect/mechanics, a hook)}]}')
+    return "\n".join(parts), used
+
+
+def item_system_prompt() -> str:
+    try:
+        with open(campaign_path(selected_campaign()), encoding="utf-8") as f:
+            campaign = re.sub(r"\n{3,}", "\n\n", f.read().strip())
+    except OSError:
+        campaign = "(none provided)"
+    return ("You are a quartermaster and loot designer for a D&D 5e campaign. You invent flavorful, "
+            "balanced, playable items. Respond with ONLY compact JSON, no markdown or commentary.\n\n"
+            "Campaign context:\n" + campaign)
+
+
+def parse_items(content: str, count: int) -> list[dict]:
+    text = (content or "").strip()
+    start, end = text.find("{"), text.rfind("}")
+    if start == -1 or end <= start:
+        raise ValueError("no JSON object in response")
+    data = json.loads(text[start:end + 1])
+    raw = data.get("items") if isinstance(data, dict) else None
+    if not isinstance(raw, list):
+        raise ValueError("response has no items list")
+    items = []
+    for it in raw[:count]:
+        if not isinstance(it, dict) or not str(it.get("name", "")).strip():
+            continue
+        rarity = " ".join(str(it.get("rarity", "")).lower().split())
+        value = it.get("value_gp")
+        items.append({
+            "name": str(it["name"]).strip()[:100],
+            "type": str(it.get("type", "")).strip()[:60],
+            "rarity": rarity if rarity in RARITIES else "common",
+            "attunement": bool(it.get("attunement")),
+            "value_gp": value if isinstance(value, (int, float)) and value >= 0 else None,
+            "description": str(it.get("description", "")).strip()[:1200],
+        })
+    if not items:
+        raise ValueError("no valid items in response")
+    return items
+
+
+@app.post("/generate-items")
+async def generate_items(req: ItemRequest):
+    if req.mode not in FORGE_MODES:
+        raise HTTPException(400, "mode must be shop, dungeon or reward")
+    if not 1 <= req.count <= MAX_ITEMS_PER_REQUEST:
+        raise HTTPException(400, f"count must be 1-{MAX_ITEMS_PER_REQUEST}")
+    user_content, used = item_prompt(req, load_forge())
+    t0 = time.perf_counter()
+    try:
+        resp = await litellm.acompletion(
+            model=os.getenv("MODEL"),
+            api_key=os.getenv("LITELLM_API_KEY"),
+            api_base=os.getenv("LITELLM_BASE_URL"),
+            messages=[{"role": "system", "content": item_system_prompt()},
+                      {"role": "user", "content": user_content}],
+            temperature=1.0,
+            max_tokens=max(MAX_OUTPUT_TOKENS, 500 * req.count + 500),
+            response_format={"type": "json_object"},
+            drop_params=True,
+            timeout=ITEM_LLM_TIMEOUT_S,
+        )
+        items = parse_items(resp.choices[0].message.content, req.count)
+    except Exception as e:
+        error = f"{type(e).__name__}: {e}"[:300]
+        log_failure("items", error, user_content)
+        raise HTTPException(502, f"item generation failed: {error}")
+    usage = getattr(resp, "usage", None)
+    return {"mode": req.mode, "items": items, "context": used,
+            "latency_ms": int((time.perf_counter() - t0) * 1000),
+            "tokens_in": int(getattr(usage, "prompt_tokens", 0) or 0),
+            "tokens_out": int(getattr(usage, "completion_tokens", 0) or 0)}
+
+
 os.makedirs(KEYWORDS_DIR, exist_ok=True)
 app.mount("/keyword-audio", StaticFiles(directory=KEYWORDS_DIR), name="keyword-audio")
 app.mount("/audio", StaticFiles(directory=AUDIO_DIR), name="audio")

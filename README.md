@@ -101,6 +101,24 @@ Each is stored as `campaigns/<name>.md`; saving never overwrites an existing cam
 selected campaign is sent to the LLM, and switching campaigns clears the cached prompt (and
 re-warms it) so themes never mix. The ✎ button edits the selected campaign's text (not its title). The selection persists in `campaigns/.selected`.
 
+## Item forge
+
+Scroll below the main page to **The Quartermaster's Forge**. It generates D&D 5e items with the
+LLM, only when you press **Forge**. That button is the one LLM call that doesn't come from a Flashback.
+
+- **Source**: **Shop** (wares with prices), **Dungeon** (loot and relics), or **Reward** (a gift
+  for a hero). With every selector on "Any", you get a generic item for that source.
+- **Region** (any source): use **+** to add one (name and details) and **✎** to edit or delete it.
+- **Shopkeep** (Shop): name, notes and an optional home region. Picking a shopkeep also fills in
+  their region.
+- **Dungeon history** (Dungeon): notes about the place's past.
+- **Class** (Reward): the 12 standard classes come with notes already written. You can edit them
+  or add your own.
+- **How many items**: 1–10.
+
+The prompt includes the selected campaign. Regions, shopkeeps, histories and classes are saved in
+`forge.json`. Set `ITEM_LLM_TIMEOUT_S` (default `60`) to bound the call. Failures go to `failures.log`.
+
 ## Stats
 
 <http://localhost:8787/stats> shows cue count, median decision and audio latency, percent of
@@ -129,6 +147,9 @@ to `cues.jsonl` (gitignored):
 | `GET /moods` | Moods and per-mood track counts |
 | `GET /track/{mood}` | Random track URL for a mood (404 if unknown) |
 | `GET /audio/...` | Static audio files |
+| `GET /forge` | Regions, shopkeeps, histories, classes |
+| `POST /forge/{kind}`, `PUT/DELETE /forge/{kind}/{id}` | Create, edit or delete one (`kind`: regions, shopkeeps, histories, classes) |
+| `POST /generate-items` | `{mode: shop\|dungeon\|reward, count, region_id?, shopkeep_id?, history_id?, class_id?}` → `{items, context}` |
 
 ## Notes
 

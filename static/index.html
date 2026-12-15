@@ -29,7 +29,7 @@
     * { box-sizing: border-box; }
     html, body { height: 100%; }
     body {
-      margin: 0; overflow: hidden; color: var(--ink); font-family: var(--body); font-size: 15px;
+      margin: 0; overflow-x: hidden; color: var(--ink); font-family: var(--body); font-size: 15px;
       background:
         radial-gradient(ellipse at 50% 0%, rgba(255, 200, 120, 0.12), transparent 60%),
         repeating-linear-gradient(45deg, rgba(0,0,0,0.05) 0 2px, transparent 2px 6px),
@@ -243,6 +243,67 @@
     #keywordTracks button { font-size: 12px; padding: 0 6px; border: 1px solid #8a6a3c; background: #f4e4c1;
       color: var(--ink); border-radius: 4px; cursor: pointer; }
 
+    /* ---------- below the fold: the Quartermaster's Forge ---------- */
+    #forge { margin: 4px 18px 24px; padding: 18px 22px 20px; }
+    .forge-grid { display: grid; grid-template-columns: minmax(320px, 420px) 1fr; gap: 18px; align-items: start; }
+    .forge-controls { display: flex; flex-direction: column; gap: 10px; }
+    #forgeModes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    #forgeModes button {
+      display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 6px; border-radius: 8px;
+      cursor: pointer; font-family: var(--display); font-size: 14px; letter-spacing: 1px; color: var(--ink);
+      border: 1px solid #8a6a3c; background: linear-gradient(#fbf0d6, #e7cf9c);
+    }
+    #forgeModes button .icon { font-size: 26px; line-height: 1.1; }
+    #forgeModes button .hint { font-size: 11.5px; }
+    #forgeModes button.active { color: #fff2c4; border-color: var(--gold); background: linear-gradient(#a52323, var(--crimson-dark));
+      box-shadow: 0 0 0 1px var(--crimson-dark), 0 0 8px rgba(201,162,39,0.6); }
+    #forgeModes button.active .hint { color: #e9d6a8; }
+    .forge-row { display: flex; gap: 6px; }
+    .forge-row select { flex: 1; min-width: 0; }
+    .forge-row button, #forgeCount button, #forgeClear, #forgeForm button {
+      font-family: var(--display); font-size: 13px; padding: 2px 10px; border-radius: 4px; cursor: pointer; color: var(--ink);
+      border: 1px solid #8a6a3c; background: linear-gradient(#fbf0d6, #e7cf9c);
+    }
+    #forgeCount { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; }
+    #forgeCount button { padding: 4px 0; }
+    #forgeCount button.active { color: #fff2c4; border-color: var(--gold); background: linear-gradient(#a52323, var(--crimson-dark)); }
+    #forgeBtn {
+      padding: 12px; border-radius: 8px; cursor: pointer; font-family: var(--fancy); font-size: 20px; letter-spacing: 2px;
+      color: #fff2c4; border: 2px solid var(--gold); text-shadow: 0 2px 2px rgba(0,0,0,0.5);
+      background: radial-gradient(ellipse at 50% 30%, #c0392b, var(--crimson) 55%, var(--crimson-dark));
+    }
+    #forgeStatus, #forgeModalStatus { font-size: 12.5px; color: var(--ink-faint); min-height: 16px; font-style: italic; word-break: break-word; }
+    #forgeResults { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px;
+      min-height: 120px; align-content: start; }
+    #forgeResults:empty::before { content: "Nothing forged yet. Choose a source and strike the anvil."; grid-column: 1 / -1;
+      color: var(--ink-faint); font-style: italic; }
+    .item-card { padding: 10px 12px; border-radius: 6px; background: rgba(255, 250, 235, 0.7);
+      border: 1px solid #a8864f; border-left: 5px solid var(--rarity, #8a7457); box-shadow: 0 1px 3px rgba(0,0,0,0.2); }
+    .item-card h3 { margin: 0; font-family: var(--display); font-size: 15px; color: var(--crimson); }
+    .item-card .meta { font-size: 13px; font-style: italic; color: var(--ink-soft); }
+    .item-card .rarity { color: var(--rarity); font-weight: 600; text-transform: capitalize; font-style: normal; }
+    .item-card p { margin: 6px 0 4px; font-size: 14px; line-height: 1.4; }
+    .item-card .ctx { font-size: 11.5px; color: var(--ink-faint); font-family: var(--display); letter-spacing: 0.5px; }
+    .r-common { --rarity: #6b5a48; } .r-uncommon { --rarity: #2f7d32; } .r-rare { --rarity: #1f5fa8; }
+    .r-very-rare { --rarity: #7b2fa8; } .r-legendary { --rarity: #c06a00; } .r-artifact { --rarity: #a11d1d; }
+    #forgeModal { position: fixed; inset: 0; background: rgba(20, 10, 4, 0.75); display: flex;
+      align-items: center; justify-content: center; z-index: 100; backdrop-filter: blur(2px); }
+    #forgeModal[hidden] { display: none; }
+    #forgeForm {
+      position: relative; display: flex; flex-direction: column; gap: 8px; width: min(520px, 92vw); max-height: 92vh;
+      overflow: auto; padding: 22px 24px;
+      background: radial-gradient(ellipse at 20% 10%, rgba(255,255,255,0.45), transparent 55%), linear-gradient(var(--parchment), var(--parchment-dark));
+      border: 1px solid #a8864f; border-radius: 6px; box-shadow: inset 0 0 40px rgba(120,80,30,0.35), 0 12px 40px rgba(0,0,0,0.6);
+      outline: 2px double rgba(139, 26, 26, 0.5); outline-offset: -8px;
+    }
+    #forgeForm h2 { margin: 0 0 4px; font-family: var(--display); font-size: 18px; letter-spacing: 2px;
+      text-transform: uppercase; color: var(--crimson); text-align: center; }
+    #forgeNotes { resize: vertical; font: inherit; font-size: 15px; }
+    #forgeSave { color: #fbe9b7 !important; border-color: var(--crimson-dark) !important; background: linear-gradient(#a52323, var(--crimson-dark)) !important; }
+    #forgeDelete { margin-right: auto; }
+    #forge [hidden], #forgeForm [hidden] { display: none !important; }
+    @media (max-width: 960px) { .forge-grid { grid-template-columns: 1fr; } #forge { margin: 4px 12px 20px; } }
+
     /* Narrow windows: stack the pages and allow scrolling as a fallback. */
     @media (max-width: 960px) {
       body { overflow: auto; }
@@ -368,6 +429,92 @@
       </div>
     </section>
   </main>
+</div>
+
+<!-- ===== Below the fold: item generation ===== -->
+<section id="forge" class="page" aria-label="Item generation">
+  <h2 class="page-title">The Quartermaster's Forge</h2>
+  <div class="forge-grid">
+    <div class="forge-controls">
+      <div class="section">
+        <div class="section-head">Source of the loot</div>
+        <div id="forgeModes">
+          <button type="button" data-mode="shop" class="active"><span class="icon">⚖</span>Shop<span class="hint">wares for sale</span></button>
+          <button type="button" data-mode="dungeon"><span class="icon">🗝</span>Dungeon<span class="hint">treasure &amp; relics</span></button>
+          <button type="button" data-mode="reward"><span class="icon">🏆</span>Reward<span class="hint">for a hero</span></button>
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="section-head">Region <span class="hint">optional</span></div>
+        <div class="forge-row">
+          <select id="forgeRegion" aria-label="Region"></select>
+          <button type="button" data-add="regions" title="Add region">+</button>
+          <button type="button" data-edit="regions" title="Edit region">✎</button>
+        </div>
+      </div>
+
+      <div class="section" data-for="shop">
+        <div class="section-head">Shopkeep <span class="hint">optional; brings their region</span></div>
+        <div class="forge-row">
+          <select id="forgeShopkeep" aria-label="Shopkeep"></select>
+          <button type="button" data-add="shopkeeps" title="Add shopkeep">+</button>
+          <button type="button" data-edit="shopkeeps" title="Edit shopkeep">✎</button>
+        </div>
+      </div>
+
+      <div class="section" data-for="dungeon" hidden>
+        <div class="section-head">Dungeon history <span class="hint">optional</span></div>
+        <div class="forge-row">
+          <select id="forgeHistory" aria-label="Dungeon history"></select>
+          <button type="button" data-add="histories" title="Add history">+</button>
+          <button type="button" data-edit="histories" title="Edit history">✎</button>
+        </div>
+      </div>
+
+      <div class="section" data-for="reward" hidden>
+        <div class="section-head">Class <span class="hint">optional</span></div>
+        <div class="forge-row">
+          <select id="forgeClass" aria-label="Class"></select>
+          <button type="button" data-add="classes" title="Add class">+</button>
+          <button type="button" data-edit="classes" title="Edit class">✎</button>
+        </div>
+      </div>
+
+      <div class="section">
+        <div class="section-head">How many items</div>
+        <div id="forgeCount" role="radiogroup" aria-label="Number of items"></div>
+      </div>
+
+      <button id="forgeBtn" type="button">Forge item</button>
+      <div id="forgeStatus" role="status"></div>
+    </div>
+
+    <div class="section">
+      <div class="section-head">
+        <span>Forged items <span class="hint">newest first</span></span>
+        <span class="tools"><button id="forgeClear" type="button">Clear</button></span>
+      </div>
+      <div id="forgeResults"></div>
+    </div>
+  </div>
+</section>
+
+<div id="forgeModal" role="dialog" aria-modal="true" aria-labelledby="forgeModalTitle" hidden>
+  <form id="forgeForm">
+    <h2 id="forgeModalTitle">New region</h2>
+    <input id="forgeName" type="text" maxlength="60" placeholder="Name" />
+    <label id="forgeEntryRegionWrap">Region this shopkeep trades in
+      <select id="forgeEntryRegion"></select>
+    </label>
+    <textarea id="forgeNotes" rows="8" maxlength="2000" placeholder="Details…"></textarea>
+    <div id="forgeModalStatus" role="status"></div>
+    <div class="modal-actions">
+      <button id="forgeDelete" type="button">Delete</button>
+      <button id="forgeCancel" type="button">Cancel</button>
+      <button id="forgeSave" type="submit">Save</button>
+    </div>
+  </form>
 </div>
 
 <div id="campaignModal" role="dialog" aria-modal="true" aria-labelledby="campaignModalTitle" hidden>
@@ -1134,7 +1281,7 @@ $("window").addEventListener("input", e => { $("windowVal").textContent = e.targ
 // buttons (which may hold focus after a click) should still trigger a flashback.
 function isTextEntry(el) {
   if (!el) return false;
-  if (el.closest && el.closest("#campaignModal")) return true;
+  if (el.closest && el.closest("#campaignModal, #forgeModal")) return true;
   if (el.isContentEditable || el.tagName === "TEXTAREA" || el.tagName === "SELECT") return true;
   if (el.tagName === "INPUT") {
     return !["range", "checkbox", "radio", "button", "submit", "reset", "color", "file"].includes(el.type);
@@ -1152,10 +1299,215 @@ document.addEventListener("keyup", e => {
   if (e.code === "Space" && !isTextEntry(e.target)) e.preventDefault();
 });
 
+/* ---------- item forge ---------- */
+let forge = { regions: [], shopkeeps: [], histories: [], classes: [], max_items: 10 };
+let forgeMode = "shop";
+let forgeCount = 1;
+let forgeEditing = null;  // { kind, entry|null }
+const FORGE_SELECTS = { regions: "forgeRegion", shopkeeps: "forgeShopkeep", histories: "forgeHistory", classes: "forgeClass" };
+const FORGE_NOUN = { regions: "region", shopkeeps: "shopkeep", histories: "dungeon history", classes: "class" };
+const forgeLabel = (kind, x) => kind === "histories"
+  ? (x.notes.length > 50 ? x.notes.slice(0, 50).trim() + "…" : x.notes) : x.name;
+const forgeFind = (kind, id) => forge[kind].find(x => x.id === id) || null;
+
+async function forgeFetch(url, options = {}) {
+  const res = await fetch(url, { headers: { "Content-Type": "application/json" }, ...options });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : `HTTP ${res.status}`);
+  return data;
+}
+
+function fillForgeSelect(sel, kind, anyLabel) {
+  const previous = sel.value;
+  sel.replaceChildren(new Option(anyLabel, ""));
+  forge[kind].forEach(x => sel.append(new Option(forgeLabel(kind, x), x.id)));
+  sel.value = forge[kind].some(x => x.id === previous) ? previous : "";
+}
+
+function renderForgeSelects() {
+  fillForgeSelect($("forgeRegion"), "regions", "— Any region —");
+  fillForgeSelect($("forgeShopkeep"), "shopkeeps", "— Any shopkeep —");
+  fillForgeSelect($("forgeHistory"), "histories", "— Unknown history —");
+  fillForgeSelect($("forgeClass"), "classes", "— Any class —");
+  updateForgeEditButtons();
+}
+
+function updateForgeEditButtons() {
+  document.querySelectorAll("#forge [data-edit]").forEach(b => {
+    b.disabled = !$(FORGE_SELECTS[b.dataset.edit]).value;
+  });
+}
+
+async function initForge() {
+  try {
+    forge = await forgeFetch("/forge");
+    renderForgeSelects();
+    const box = $("forgeCount");
+    box.replaceChildren();
+    for (let n = 1; n <= forge.max_items; n++) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = n;
+      b.setAttribute("role", "radio");
+      b.addEventListener("click", () => setForgeCount(n));
+      box.append(b);
+    }
+    setForgeCount(forgeCount);
+  } catch (err) {
+    setForgeStatus("Could not load the forge: " + err.message, "err");
+  }
+}
+
+function setForgeStatus(msg, cls = "") { $("forgeStatus").textContent = msg; $("forgeStatus").className = cls; }
+
+function setForgeCount(n) {
+  forgeCount = n;
+  [...$("forgeCount").children].forEach((b, i) => {
+    b.classList.toggle("active", i + 1 === n);
+    b.setAttribute("aria-checked", i + 1 === n);
+  });
+  $("forgeBtn").textContent = n === 1 ? "Forge item" : `Forge ${n} items`;
+}
+
+function setForgeMode(mode) {
+  forgeMode = mode;
+  document.querySelectorAll("#forgeModes button").forEach(b => b.classList.toggle("active", b.dataset.mode === mode));
+  document.querySelectorAll("#forge [data-for]").forEach(s => { s.hidden = s.dataset.for !== mode; });
+}
+
+document.querySelectorAll("#forgeModes button").forEach(b => b.addEventListener("click", () => setForgeMode(b.dataset.mode)));
+Object.values(FORGE_SELECTS).forEach(id => $(id).addEventListener("change", updateForgeEditButtons));
+$("forgeShopkeep").addEventListener("change", () => {
+  const keep = forgeFind("shopkeeps", $("forgeShopkeep").value);
+  if (keep && keep.region_id && forgeFind("regions", keep.region_id)) {
+    $("forgeRegion").value = keep.region_id;
+    updateForgeEditButtons();
+  }
+});
+
+function openForgeModal(kind, entry = null) {
+  forgeEditing = { kind, entry };
+  const noun = FORGE_NOUN[kind];
+  $("forgeModalTitle").textContent = (entry ? "Edit " : "New ") + noun;
+  $("forgeName").hidden = kind === "histories";
+  $("forgeName").value = entry ? entry.name || "" : "";
+  $("forgeName").placeholder = kind === "regions" ? "Region name" : kind === "classes" ? "Class name" : "Shopkeep name";
+  $("forgeNotes").value = entry ? entry.notes || "" : "";
+  $("forgeNotes").placeholder = {
+    regions: "Climate, culture, factions, dangers, notable resources…",
+    shopkeeps: "Personality, trade, specialties, quirks…",
+    histories: "Who built this place, what happened here, who or what dwells here now…",
+    classes: "Fighting style, abilities, gear they favor…",
+  }[kind];
+  $("forgeEntryRegionWrap").hidden = kind !== "shopkeeps";
+  if (kind === "shopkeeps") {
+    fillForgeSelect($("forgeEntryRegion"), "regions", "— No region —");
+    $("forgeEntryRegion").value = entry && entry.region_id && forgeFind("regions", entry.region_id) ? entry.region_id : "";
+  }
+  $("forgeDelete").hidden = !entry || !!entry.builtin;
+  $("forgeSave").textContent = entry ? "Save changes" : `Add ${noun}`;
+  $("forgeModalStatus").textContent = "";
+  $("forgeModalStatus").className = "";
+  $("forgeModal").hidden = false;
+  (kind === "histories" ? $("forgeNotes") : $("forgeName")).focus();
+}
+
+function closeForgeModal() { $("forgeModal").hidden = true; forgeEditing = null; }
+
+document.querySelectorAll("#forge [data-add]").forEach(b => b.addEventListener("click", () => openForgeModal(b.dataset.add)));
+document.querySelectorAll("#forge [data-edit]").forEach(b => b.addEventListener("click", () => {
+  const kind = b.dataset.edit;
+  const entry = forgeFind(kind, $(FORGE_SELECTS[kind]).value);
+  if (entry) openForgeModal(kind, entry);
+}));
+$("forgeCancel").addEventListener("click", closeForgeModal);
+$("forgeModal").addEventListener("mousedown", e => { if (e.target === $("forgeModal")) closeForgeModal(); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && !$("forgeModal").hidden) closeForgeModal();
+});
+
+$("forgeForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const { kind, entry } = forgeEditing;
+  const body = { name: $("forgeName").value, notes: $("forgeNotes").value };
+  if (kind === "shopkeeps") body.region_id = $("forgeEntryRegion").value || null;
+  $("forgeSave").disabled = true;
+  try {
+    const saved = await forgeFetch(entry ? `/forge/${kind}/${encodeURIComponent(entry.id)}` : `/forge/${kind}`,
+      { method: entry ? "PUT" : "POST", body: JSON.stringify(body) });
+    closeForgeModal();
+    await initForge();
+    $(FORGE_SELECTS[kind]).value = saved.id;
+    $(FORGE_SELECTS[kind]).dispatchEvent(new Event("change"));
+  } catch (err) {
+    $("forgeModalStatus").textContent = err.message;
+    $("forgeModalStatus").className = "err";
+  } finally {
+    $("forgeSave").disabled = false;
+  }
+});
+
+$("forgeDelete").addEventListener("click", async () => {
+  const { kind, entry } = forgeEditing;
+  if (!entry || !confirm(`Delete this ${FORGE_NOUN[kind]}?`)) return;
+  try {
+    await forgeFetch(`/forge/${kind}/${encodeURIComponent(entry.id)}`, { method: "DELETE" });
+    closeForgeModal();
+    await initForge();
+  } catch (err) {
+    $("forgeModalStatus").textContent = err.message;
+    $("forgeModalStatus").className = "err";
+  }
+});
+
+function renderItem(item, mode, context) {
+  const card = document.createElement("article");
+  card.className = "item-card r-" + item.rarity.replace(/\s+/g, "-");
+  const h = document.createElement("h3");
+  h.textContent = item.name;
+  const meta = document.createElement("div");
+  meta.className = "meta";
+  const rarity = document.createElement("span");
+  rarity.className = "rarity";
+  rarity.textContent = item.rarity;
+  const extras = [item.type, item.attunement ? "requires attunement" : "",
+    item.value_gp != null ? `${Number(item.value_gp).toLocaleString()} gp` : ""].filter(Boolean);
+  meta.append(rarity, extras.length ? " · " + extras.join(" · ") : "");
+  const p = document.createElement("p");
+  p.textContent = item.description;
+  const ctx = document.createElement("div");
+  ctx.className = "ctx";
+  ctx.textContent = [mode[0].toUpperCase() + mode.slice(1), context.shopkeep, context.history && `“${context.history}”`,
+    context.class, context.region].filter(Boolean).join(" · ");
+  card.append(h, meta, p, ctx);
+  return card;
+}
+
+$("forgeBtn").addEventListener("click", async () => {
+  const body = { mode: forgeMode, count: forgeCount, region_id: $("forgeRegion").value || null };
+  if (forgeMode === "shop") body.shopkeep_id = $("forgeShopkeep").value || null;
+  if (forgeMode === "dungeon") body.history_id = $("forgeHistory").value || null;
+  if (forgeMode === "reward") body.class_id = $("forgeClass").value || null;
+  $("forgeBtn").disabled = true;
+  setForgeStatus(`The anvil rings… forging ${forgeCount} item${forgeCount > 1 ? "s" : ""}.`);
+  try {
+    const data = await forgeFetch("/generate-items", { method: "POST", body: JSON.stringify(body) });
+    const cards = data.items.map(it => renderItem(it, data.mode, data.context));
+    $("forgeResults").prepend(...cards);
+    setForgeStatus(`Forged ${data.items.length} item${data.items.length > 1 ? "s" : ""} in ${data.latency_ms} ms.`, "ok");
+  } catch (err) {
+    setForgeStatus(err.message, "err");
+  } finally {
+    $("forgeBtn").disabled = false;
+  }
+});
+$("forgeClear").addEventListener("click", () => { $("forgeResults").replaceChildren(); setForgeStatus(""); });
+
 startListening();
 initMoods();
 initKeywords();
 initCampaigns();
+initForge();
 </script>
 </body>
 </html>
